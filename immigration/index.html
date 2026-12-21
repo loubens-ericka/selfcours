@@ -95,7 +95,7 @@
   <h2><span class="en">How to use this course</span><span class="fr">Comment utiliser ce cours</span></h2>
   <ul>
     <li><span class="en"><b>Read in English.</b> When you don't understand, <b>press and hold</b> the <b>Translate</b> button (bottom right): the French appears. Let go: back to English.</span><span class="fr"><b>Lis en anglais.</b> Quand tu ne comprends pas, <b>garde le doigt appuyé</b> sur le bouton <b>Translate</b> (en bas à droite) : le français apparaît. Relâche : retour à l'anglais.</span></li>
-    <li><span class="en">🔊 reads a line with an American voice. ▶ plays the whole conversation.</span><span class="fr">🔊 lit une phrase avec une voix américaine. ▶ lit toute la conversation.</span></li>
+    <li><span class="en">🔊 reads a line with an American voice. ▶ plays the whole conversation. No sound on iPhone? Turn off silent mode and turn up the volume.</span><span class="fr">🔊 lit une phrase avec une voix américaine. ▶ lit toute la conversation. Pas de son sur iPhone ? Désactive le mode silencieux et monte le volume.</span></li>
     <li><span class="en"><b>Practice mode</b>: hide Jonas's lines, say them out loud yourself, then tap to check.</span><span class="fr"><b>Mode entraînement</b> : cache les répliques de Jonas, dis-les toi-même à voix haute, puis touche pour vérifier.</span></li>
     <li><span class="en">Each chapter ends with a short exercise. Then check &quot;I finished this chapter&quot;.</span><span class="fr">Chaque chapitre finit par un petit exercice. Ensuite, coche « J'ai terminé ce chapitre ».</span></li>
   </ul>
@@ -478,16 +478,19 @@ tb.addEventListener('contextmenu',e=>e.preventDefault());
 window.addEventListener('blur',trOff);
 
 /* ---------- Speech ---------- */
-let VA=null,VB=null,PLAY=null;
-function pickVoices(){if(!('speechSynthesis' in window))return;const vs=speechSynthesis.getVoices().filter(v=>/en[-_]US/i.test(v.lang));
-  VA=vs.find(v=>/Alex|Aaron|Fred|Daniel|Guy|Google US English Male|Evan|Tom/i.test(v.name))||vs[0]||null;
-  VB=vs.find(v=>/Samantha|Ava|Allison|Aria|Jenny|Zira|Google US English/i.test(v.name)&&v!==VA)||vs.find(v=>v!==VA)||VA}
+let VA=null,VB=null,CUR=[];
+const NOVELTY=/Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Fred|Good News|Jester|Junior|Kathy|Organ|Ralph|Superstar|Trinoids|Whisper|Wobble|Zarvox|Grandma|Grandpa|Deranged|Hysterical|Pipe|Princess/i;
+function pickVoices(){if(!('speechSynthesis' in window))return;const all=speechSynthesis.getVoices();
+  let vs=all.filter(v=>/^en[-_]US/i.test(v.lang)&&!NOVELTY.test(v.name));if(!vs.length)vs=all.filter(v=>/^en/i.test(v.lang)&&!NOVELTY.test(v.name));
+  VA=vs.find(v=>/Reed|Eddy|Rocko|Alex|Aaron|Evan|Nathan|Tom|Guy|Davis|Christopher|Male/i.test(v.name))||vs[0]||null;
+  VB=vs.find(v=>/Samantha|Ava|Allison|Susan|Aria|Jenny|Zira|Flo|Shelley|Sandy|Female/i.test(v.name)&&v!==VA)||vs.find(v=>v!==VA)||VA}
 if('speechSynthesis' in window){pickVoices();speechSynthesis.onvoiceschanged=pickVoices}
-function utt(t,who){const u=new SpeechSynthesisUtterance(t.replace(/<[^>]+>/g,''));u.lang='en-US';const v=(who==='J')?VA:VB;if(v)u.voice=v;u.rate=0.95;if(who==='S')u.pitch=1.15;return u}
-function say(t,who){if(!('speechSynthesis' in window)){alert('Speech is not available in this browser.');return}PLAY=null;speechSynthesis.cancel();speechSynthesis.speak(utt(t,who))}
-function playAll(ci){if(!('speechSynthesis' in window))return;speechSynthesis.cancel();const c=CH[ci];const tok={};PLAY=tok;let i=0;
-  const next=()=>{if(PLAY!==tok||i>=c.rp.length)return;const r=c.rp[i++];const u=utt(r[1],r[0]);u.onend=()=>setTimeout(next,350);speechSynthesis.speak(u)};next()}
-function stopAll(){PLAY=null;if('speechSynthesis' in window)speechSynthesis.cancel()}
+function utt(t,who){const u=new SpeechSynthesisUtterance(String(t).replace(/<[^>]+>/g,''));u.lang='en-US';if(!VA)pickVoices();const v=(who==='J')?VA:VB;if(v)u.voice=v;u.rate=0.95;if(who==='S')u.pitch=1.15;return u}
+function stopAll(){if(!('speechSynthesis' in window))return;if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();CUR=[]}
+function speakList(list){if(!('speechSynthesis' in window)){alert('Audio is not available in this browser. / La lecture audio n\'est pas disponible sur ce navigateur.');return}
+  stopAll();speechSynthesis.resume();CUR=list;list.forEach(u=>speechSynthesis.speak(u))}
+function say(t,who){speakList([utt(t,who)])}
+function playAll(ci){speakList(CH[ci].rp.map(r=>utt(r[1],r[0])))}
 const Q=s=>"'"+String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;')+"'";
 
 /* ---------- Render chapters ---------- */

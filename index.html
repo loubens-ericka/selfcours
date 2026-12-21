@@ -19,6 +19,7 @@
   .banner{height:110px;display:flex;align-items:center;justify-content:center;font-size:56px}
   .b1{background:linear-gradient(135deg,#1f6feb,#14202e)}
   .b2{background:linear-gradient(135deg,#6741d9,#1b1f3b)}
+  .b3{background:linear-gradient(135deg,#0b7285,#0b3d4a)}
   .body{padding:16px 18px 18px;flex:1;display:flex;flex-direction:column}
   .body h2{margin:0 0 4px;font-size:21px}
   .body p{margin:0 0 12px;color:var(--mut);font-size:15px;flex:1}
@@ -63,6 +64,17 @@
         <div class="go">Ouvrir le cours →</div>
       </div>
     </a>
+    <a class="course" href="immigration/">
+      <div class="banner b3">⚖️</div>
+      <div class="body">
+        <h2>Consultant en immigration (en anglais)</h2>
+        <p>L'histoire de Jonas, consultant débutant : jeux de rôle avec des clients, dossiers d'immigration, astuces de vente, objections, et aider légalement ceux qui n'ont pas les moyens d'un avocat. Lecture en anglais avec bouton Translate.</p>
+        <div class="bar"><i id="p3"></i></div>
+        <div class="st" id="s3"></div>
+        <div><span class="badge" id="c3"></span></div>
+        <div class="go">Ouvrir le cours →</div>
+      </div>
+    </a>
   </div>
   <div class="tips">
     <h3>Comment ça marche</h3>
@@ -80,13 +92,14 @@ function gs(k){try{return JSON.parse(localStorage.getItem(k)||'[]')}catch(e){ret
 function show(n,doneKey,bestKey,total,unit){
   const done=gs(doneKey).length,best=+localStorage.getItem(bestKey)||0;
   document.getElementById('p'+n).style.width=Math.min(100,done/total*100)+'%';
-  document.getElementById('s'+n).textContent=done+' / '+total+' '+unit+(done>=total?' · quiz final débloqué':'');
+  document.getElementById('s'+n).textContent=done+' / '+total+' '+unit+(done>=total?(n===3?' · livre terminé ✓':' · quiz final débloqué'):'');
   const c=document.getElementById('c'+n);
   if(best>=80){c.textContent='🏅 Certificat obtenu ('+best+' %)';c.classList.add('got')}
   else c.textContent=done?'En cours':'Pas encore commencé';
 }
 show(1,'dispatch-cours-done','dispatch-cours-best',17,'cours terminés');
 show(2,'anglais-done','anglais-best',36,'leçons terminées');
+show(3,'immigration-done','immigration-best',12,'chapitres terminés');
 </script>
 </body>
 </html>

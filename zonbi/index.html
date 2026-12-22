@@ -28,6 +28,10 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #over h2{font:400 clamp(40px,11vw,70px)/1 Creepster,cursive;margin:0;color:#ff5a46;text-shadow:0 4px 0 #000}
 #score{font-size:24px;font-weight:800}
 #coins{font-size:18px;color:#ffd84a}
+#mapSel{display:flex;align-items:center;gap:12px;background:rgba(0,0,0,.35);border-radius:16px;padding:8px 10px;min-width:min(88vw,340px);justify-content:space-between}
+#mapName{font:400 30px/1 Creepster,cursive;color:#9fe3ff;letter-spacing:1px}
+#mapSub{font-size:14px;opacity:.85;margin-top:4px}
+.arrowBtn{background:rgba(255,255,255,.12);box-shadow:none;font-size:22px;padding:0;width:48px;height:48px;min-height:48px;border-radius:50%}
 #opp{font-size:17px;color:#9fe3ff;text-align:right}
 .alt{background:#2a6fd6;box-shadow:0 5px 0 #143a7a}
 .ghost{background:transparent;box-shadow:none;border:2px solid #f3f0e0aa;font-size:18px;padding:10px 30px;min-height:46px}
@@ -62,6 +66,11 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
   <div class="watch">00:00</div>
   <h1>Zonbi Run</h1>
   <p>Il est minuit dans la forêt… et quelque chose te suit.</p>
+  <div id="mapSel">
+    <button id="mapPrev" class="arrowBtn" aria-label="Map précédente">◀</button>
+    <div><div id="mapName"></div><div id="mapSub"></div></div>
+    <button id="mapNext" class="arrowBtn" aria-label="Map suivante">▶</button>
+  </div>
   <button id="go">Courir !</button>
   <button id="duelBtn" class="alt">Duel 1v1</button>
   <p class="help">Glisse le doigt ← → pour changer de voie, ↑ pour sauter, ↓ pour te baisser. Sur ordinateur, utilise les flèches. Attention aux peaux de banane, aux clous et aux autres zonbis ! Ramasse les pavés, les coffres, l'arc (touche l'écran pour tirer) et les ailes. Aux virages, glisse du côté de la flèche !</p>
@@ -72,6 +81,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
   <div id="score"></div>
   <div id="total"></div>
   <button id="again">Rejouer</button>
+  <button id="menuBtn" class="ghost">Changer de map</button>
   <button id="quitDuel" class="ghost hide">Quitter le duel</button>
 </div>
 
@@ -207,39 +217,21 @@ path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, -100); scene.add(path
 
 const LANES = [-2.2, 0, 2.2];
 
-// Trees and bushes (recycled)
+// Trees and bushes (recycled); what grows along the road depends on the map
 const trunkG = new THREE.CylinderGeometry(.25, .35, 2.4, 6), coneG = new THREE.ConeGeometry(1.6, 3.2, 7);
 const trunkM = new THREE.MeshLambertMaterial({ color: 0x2b1d14 });
 const leafM = [0x16301f, 0x1b3a26, 0x10261a].map(c => new THREE.MeshLambertMaterial({ color: c }));
 const scenery = [];
+let MAP = null;
 function placeSide(o, minX, rangeX) {
-  o.position.x = (Math.random() < .5 ? -1 : 1) * (minX + Math.random() * rangeX);
-}
-for (let i = 0; i < 70; i++) {
-  const t = new THREE.Group();
-  const tr = new THREE.Mesh(trunkG, trunkM); tr.position.y = 1.2; t.add(tr);
-  const k = 1 + Math.floor(Math.random() * 2);
-  for (let j = 0; j <= k; j++) {
-    const c = new THREE.Mesh(coneG, leafM[(i + j) % 3]);
-    c.position.y = 2.6 + j * 1.3; c.scale.setScalar(1 - j * .22); t.add(c);
-  }
-  placeSide(t, 5.2, 10);
-  t.position.z = 12 - Math.random() * 150;
-  t.scale.setScalar(.8 + Math.random() * .9);
-  t.rotation.y = Math.random() * 6;
-  t.userData = { minX: 5.2, rangeX: 10 };
-  scene.add(t); scenery.push(t);
+  let side = Math.random() < .5 ? -1 : 1;
+  const water = MAP && MAP.sea;
+  if (water && side === water && !o.userData.shore) side = -side; // no trees in the sea
+  if (water && o.userData.shore) side = water; // boats, beach palms and reeds stay by the water
+  if (water && side === water) rangeX = Math.min(rangeX, 2.5);
+  o.position.x = side * (minX + Math.random() * rangeX);
 }
 const bushG = new THREE.IcosahedronGeometry(.7, 0);
-for (let i = 0; i < 40; i++) {
-  const b = new THREE.Mesh(bushG, leafM[i % 3]);
-  placeSide(b, 4.1, 1);
-  b.position.y = .3; b.position.z = 12 - Math.random() * 150;
-  b.scale.set(1 + Math.random(), .6 + Math.random() * .5, 1 + Math.random());
-  b.userData = { minX: 4.1, rangeX: 1 };
-  scene.add(b); scenery.push(b);
-}
-
 // Fireflies
 const flyCount = 50, flyPos = new Float32Array(flyCount * 3);
 for (let i = 0; i < flyCount; i++) {
@@ -249,7 +241,7 @@ for (let i = 0; i < flyCount; i++) {
 }
 const flyGeo = new THREE.BufferGeometry();
 flyGeo.setAttribute('position', new THREE.BufferAttribute(flyPos, 3));
-scene.add(new THREE.Points(flyGeo, new THREE.PointsMaterial({ color: 0xfff27a, size: .14 })));
+const flyPoints = new THREE.Points(flyGeo, new THREE.PointsMaterial({ color: 0xfff27a, size: .14 })); scene.add(flyPoints);
 
 /* ---------- Characters ---------- */
 const lam = c => new THREE.MeshLambertMaterial({ color: c });
@@ -615,7 +607,7 @@ function caught(reason) {
       $('overT').classList.toggle('win', won);
       $('score').textContent = (MSG[reason] || "Le zonbi t'a attrapé !") + ` · ${m} m · ${got} pavé${got > 1 ? 's' : ''}`;
     }
-    $('quitDuel').classList.toggle('hide', !duel.on);
+    $('quitDuel').classList.toggle('hide', !duel.on); $('menuBtn').classList.toggle('hide', duel.on);
     $('total').textContent = `Total de pavés : ${totalCoins}`;
     $('over').classList.remove('hide');
     $('again').focus();
@@ -655,6 +647,9 @@ addEventListener('touchmove', e => {
 addEventListener('touchend', () => { if (!swiped) fire(); }, { passive: true }); // tap = shoot
 addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.target.tagName === 'CANVAS') fire(); });
 $('go').addEventListener('click', () => start());
+$('mapPrev').addEventListener('click', () => { mapIdx = (mapIdx + MAPS.length - 1) % MAPS.length; applyMap(mapIdx); });
+$('mapNext').addEventListener('click', () => { mapIdx = (mapIdx + 1) % MAPS.length; applyMap(mapIdx); });
+$('menuBtn').addEventListener('click', () => goTitle());
 $('again').addEventListener('click', () => {
   if (duel.on) { $('over').classList.add('hide'); iReady(); } else start();
 });
@@ -715,7 +710,7 @@ function setChannel(ch) {
   ch.onopen = () => {
     duel.on = true; stopCam();
     $('again').textContent = 'Rejouer le duel';
-    dView('ready', 'Vous êtes connectés ! Touchez « Prêt ! » tous les deux pour lancer la course.');
+    dView('ready', 'Vous êtes connectés ! Touchez « Prêt ! » tous les deux pour lancer la course.' + (duel.host ? ` Map : ${MAP.name}.` : ' La map est celle de ton adversaire.'));
   };
   ch.onmessage = e => { try { onMsg(JSON.parse(e.data)); } catch (err) {} };
   ch.onclose = () => duelDrop('Ton adversaire est parti.');
@@ -813,11 +808,12 @@ function iReady() {
 function maybeStart() {
   if (duel.host && duel.meReady && duel.themReady) {
     const seed = Math.random() * 2 ** 31 | 0;
-    send({ k: 'go', seed });
-    countdown(seed);
+    send({ k: 'go', seed, map: mapIdx });
+    countdown(seed, mapIdx);
   }
 }
-function countdown(seed) {
+function countdown(seed, map) {
+  if (map !== undefined && map !== mapIdx) { mapIdx = map; applyMap(map); } // both players run the host's map
   duel.meReady = duel.themReady = false; duel.oppDead = false; duel.oppDist = 0;
   dEl.classList.add('hide'); $('over').classList.add('hide'); $('intro').classList.add('hide');
   let n = 3;
@@ -838,7 +834,7 @@ function win() {
   $('overT').textContent = 'Vous avez gagné !'; $('overT').classList.add('win');
   $('score').textContent = `Ton adversaire est tombé à ${duel.oppDist} m · toi ${m} m · ${got} pavé${got > 1 ? 's' : ''}`;
   $('total').textContent = `Total de pavés : ${totalCoins}`;
-  $('quitDuel').classList.remove('hide');
+  $('quitDuel').classList.remove('hide'); $('menuBtn').classList.add('hide');
   $('over').classList.remove('hide');
 }
 function onMsg(m) {
@@ -846,7 +842,7 @@ function onMsg(m) {
     duel.themReady = true;
     if (!duel.meReady && !dEl.classList.contains('hide')) $('dMsg').textContent = 'Ton adversaire est prêt ! Touche « Prêt ! ».';
     maybeStart();
-  } else if (m.k === 'go') countdown(m.seed);
+  } else if (m.k === 'go') countdown(m.seed, m.map);
   else if (m.k === 'd') duel.oppDist = m.d;
   else if (m.k === 'lost') {
     duel.oppDead = true; duel.oppDist = m.d;
@@ -869,6 +865,9 @@ function duelDrop(text) {
 function quitDuel() {
   send({ k: 'bye' });
   duelDrop('');
+  goTitle();
+}
+function goTitle() {
   dEl.classList.add('hide'); $('over').classList.add('hide'); $('hud').classList.add('hide'); $('cd').classList.add('hide');
   $('opp').textContent = '';
   state = 'title'; resetWorld(); curveU.value = 0;
@@ -908,6 +907,282 @@ $('dPaste').addEventListener('click', () => { const c = $('dIn').value.trim(); i
 /* ---------- Loop ---------- */
 const clock = new THREE.Clock();
 resetWorld();
+/* ---------- Maps: one per department of Haiti ---------- */
+const matCache = {};
+const M = (c, emissive) => matCache[c + '|' + (emissive || 0)] || (matCache[c + '|' + (emissive || 0)] = new THREE.MeshLambertMaterial({ color: c, emissive: emissive || 0 }));
+const DS = c => matCache['ds' + c] || (matCache['ds' + c] = new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide }));
+const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
+const cyl = (r1, r2, h, c, seg = 7) => new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), M(c));
+const HOUSE_COLORS = [0xe8608a, 0x3fb8c8, 0xf0c63a, 0x5cbf6a, 0x4a7fd6, 0xf08a3a, 0xb46ad6, 0xf4efe4];
+const PASTEL = [0xf6b8c8, 0xa8e0e8, 0xf8e4a0, 0xb8e6b0, 0xc8c0f0, 0xffd0a8];
+const winM = new THREE.MeshLambertMaterial({ color: 0xffd27a, emissive: 0xb07a20 });
+
+// Things that stand along the road. Each returns a group with where it may go.
+const B = {
+  pine() {
+    const t = new THREE.Group(), tr = new THREE.Mesh(trunkG, trunkM); tr.position.y = 1.2; t.add(tr);
+    const k = 1 + Math.floor(Math.random() * 2);
+    for (let j = 0; j <= k; j++) { const c = new THREE.Mesh(coneG, leafM[(j + k) % 3]); c.position.y = 2.6 + j * 1.3; c.scale.setScalar(1 - j * .22); t.add(c); }
+    t.scale.setScalar(rnd(.8, 1.7)); return t;
+  },
+  bush(c = [0x16301f, 0x1b3a26, 0x10261a]) {
+    const b = new THREE.Mesh(bushG, M(pick(c))); b.position.y = .3;
+    b.scale.set(rnd(1, 2), rnd(.6, 1.1), rnd(1, 2));
+    const g = new THREE.Group(); g.add(b); g.userData = { minX: 4.1, rangeX: 1 }; return g;
+  },
+  dryBush() { return B.bush([0x3a3a1e, 0x4a4426, 0x2e321a]); },
+  palm() {
+    const g = new THREE.Group(), lean = rnd(-.25, .25);
+    let x = 0, y = 0;
+    for (let i = 0; i < 6; i++) {
+      const s = cyl(.16, .2, 1.1, 0x6a5238, 6); x += lean * .35; y += 1.05;
+      s.position.set(x, y - .5, 0); s.rotation.z = -lean * .5; g.add(s);
+    }
+    for (let i = 0; i < 8; i++) {
+      const l = new THREE.Mesh(new THREE.PlaneGeometry(.5, 2.4), DS(i % 2 ? 0x1f5a2a : 0x2a6e30));
+      l.position.set(x, y, 0); l.rotation.set(0, i * Math.PI / 4, 0);
+      l.rotateX(1.05); l.translateY(1.0); g.add(l);
+    }
+    for (let i = 0; i < 3; i++) { const c = new THREE.Mesh(new THREE.SphereGeometry(.16, 6, 5), M(0x5a4020)); c.position.set(x + rnd(-.2, .2), y - .2, rnd(-.2, .2)); g.add(c); }
+    g.scale.setScalar(rnd(.9, 1.3)); return g;
+  },
+  shorePalm() { const g = B.palm(); g.userData = { minX: 5, rangeX: 3, shore: true }; return g; },
+  banana() {
+    const g = new THREE.Group(), tr = cyl(.14, .2, 1.8, 0x4f6a2a, 6); tr.position.y = .9; g.add(tr);
+    for (let i = 0; i < 7; i++) {
+      const l = new THREE.Mesh(new THREE.PlaneGeometry(.55, 1.9), DS(i % 2 ? 0x2f7a2a : 0x3c8c32));
+      l.position.y = 1.8; l.rotation.y = i * .9; l.rotateX(.8 + Math.random() * .4); l.translateY(.9); g.add(l);
+    }
+    g.scale.setScalar(rnd(.9, 1.4)); return g;
+  },
+  roundTree(c = [0x1d4a22, 0x24572a, 0x163d1c], big = 1) {
+    const g = new THREE.Group(), tr = new THREE.Mesh(trunkG, trunkM); tr.position.y = 1.2; g.add(tr);
+    for (let i = 0; i < 3; i++) {
+      const s = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5, 0), M(pick(c)));
+      s.position.set(rnd(-.7, .7), 3 + rnd(0, .9), rnd(-.7, .7)); s.scale.setScalar(rnd(.8, 1.2)); g.add(s);
+    }
+    g.scale.setScalar(rnd(.9, 1.3) * big); return g;
+  },
+  mango() { return B.roundTree([0x2a5a24, 0x336a2a, 0x22501e], 1.2); },
+  breadfruit() { return B.roundTree([0x123a1a, 0x184520, 0x0e3216], 1.5); },
+  cactus() {
+    const g = new THREE.Group(), h = rnd(1.8, 3.2), main = cyl(.28, .3, h, 0x3e6a3a); main.position.y = h / 2; g.add(main);
+    for (const sd of [-1, 1]) if (Math.random() < .8) {
+      const ah = rnd(.7, 1.2), arm = cyl(.18, .18, ah, 0x3e6a3a), out = cyl(.18, .18, .5, 0x3e6a3a);
+      out.rotation.z = Math.PI / 2; out.position.set(sd * .4, h * rnd(.4, .6), 0); g.add(out);
+      arm.position.set(sd * .62, out.position.y + ah / 2, 0); g.add(arm);
+    }
+    return g;
+  },
+  rock() {
+    const r = new THREE.Mesh(rockG, M(pick([0x6a645a, 0x7a7266, 0x5a554c])));
+    r.position.y = .5; r.scale.set(rnd(.6, 1.6), rnd(.5, 1.2), rnd(.6, 1.6)); r.rotation.y = rnd(0, 6);
+    const g = new THREE.Group(); g.add(r); g.userData = { minX: 4.4, rangeX: 8 }; return g;
+  },
+  house(colors = HOUSE_COLORS, tall = 1) {
+    const g = new THREE.Group(), w = rnd(3, 4.4), h = rnd(2.4, 3.4) * tall, d = 3;
+    const c = pick(colors), body = new THREE.Mesh(new THREE.BoxGeometry(d, h, w), M(c)); body.position.y = h / 2; g.add(body);
+    if (Math.random() < .5) { // tin roof
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(w * .78, 1.2, 4), M(pick([0x8a8f96, 0x7a3a2a, 0x9aa0a6])));
+      roof.rotation.y = Math.PI / 4; roof.scale.set(d / w, 1, 1); roof.position.y = h + .6; g.add(roof);
+    } else { const par = new THREE.Mesh(new THREE.BoxGeometry(d + .2, .35, w + .2), M(0xd8d4cc)); par.position.y = h + .17; g.add(par); }
+    g.userData.face = []; // door and windows face the road, set when placed
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(.8, 1.6), M(pick([0x2a5a8a, 0x6a2a2a, 0x2a2a2a])));
+    door.position.set(d / 2 + .02, .8, 0); door.rotation.y = Math.PI / 2; g.add(door); g.userData.face.push(door);
+    for (const z of [-w / 3, w / 3]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(.6, .6), Math.random() < .6 ? winM : M(0x202020));
+      win.position.set(d / 2 + .02, h * .62, z); win.rotation.y = Math.PI / 2; g.add(win); g.userData.face.push(win);
+    }
+    g.userData.depth = d; g.userData.minX = 6.2; g.userData.rangeX = 2.5;
+    return g;
+  },
+  ginger() { // Jacmel gingerbread house: tall, pastel, balcony, steep roof
+    const g = B.house(PASTEL, 1.5), h = g.children[0].geometry.parameters.height, w = g.children[0].geometry.parameters.depth;
+    const bal = new THREE.Mesh(new THREE.BoxGeometry(.6, .12, w), M(0xf4efe4)); bal.position.set(1.8, h * .55, 0); g.add(bal); g.userData.face.push(bal);
+    for (let i = 0; i < 6; i++) { const post = new THREE.Mesh(new THREE.BoxGeometry(.06, .5, .06), M(0xf4efe4)); post.position.set(2.05, h * .55 + .3, -w / 2 + .2 + i * (w - .4) / 5); g.add(post); g.userData.face.push(post); }
+    return g;
+  },
+  lampPost() {
+    const g = new THREE.Group(), pole = cyl(.06, .08, 4, 0x3a3d42, 6); pole.position.y = 2; g.add(pole);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(.22, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd890 })); bulb.position.y = 4.05; g.add(bulb);
+    g.userData = { minX: 4.3, rangeX: .3 }; return g;
+  },
+  maskPole() { // carnival papier-mache mask on a pole
+    const g = new THREE.Group(), pole = cyl(.05, .05, 2.4, 0x5a4030, 5); pole.position.y = 1.2; g.add(pole);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(.5, 10, 8), M(pick([0xe83a3a, 0xf0c020, 0x3a8ae8, 0x3ac85a, 0xe060c0]), 0x202020));
+    face.position.y = 2.7; face.scale.z = .6; g.add(face);
+    for (const sd of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(.12, .6, 5), M(0xf4efe4)); horn.position.set(sd * .35, 3.2, 0); horn.rotation.z = -sd * .5; g.add(horn);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(.09, 6, 5), M(0x111111)); eye.position.set(sd * .17, 2.8, -.3); g.add(eye);
+    }
+    g.userData = { minX: 4.4, rangeX: .6 }; return g;
+  },
+  boat() {
+    const g = new THREE.Group(), hull = new THREE.Mesh(new THREE.BoxGeometry(1.1, .5, 3.2), M(pick([0x2a7ad6, 0xe0b020, 0xd04030, 0x2fae6a])));
+    hull.position.y = .25; g.add(hull);
+    const mast = cyl(.04, .04, 2.6, 0x5a4030, 5); mast.position.y = 1.5; g.add(mast);
+    g.rotation.y = rnd(-.4, .4); g.userData = { minX: 5.5, rangeX: 2.5, shore: true }; return g;
+  },
+  reeds() {
+    const g = new THREE.Group();
+    for (let i = 0; i < 7; i++) { const r = new THREE.Mesh(new THREE.ConeGeometry(.05, rnd(1, 1.8), 4), M(0x4a6a2a)); r.position.set(rnd(-.5, .5), .6, rnd(-.5, .5)); g.add(r); }
+    g.userData = { minX: 4.3, rangeX: 1.5, shore: true }; return g;
+  },
+  salt() { // salt piles of the Fort-Liberte salt flats
+    const c = new THREE.Mesh(new THREE.ConeGeometry(rnd(.6, 1.1), rnd(.6, 1), 7), M(0xe8e8e0, 0x303030)); c.position.y = .4;
+    const g = new THREE.Group(); g.add(c); g.userData = { minX: 5, rangeX: 6 }; return g;
+  },
+  wall() { // old fort wall pieces
+    const g = new THREE.Group(), w = new THREE.Mesh(new THREE.BoxGeometry(1, rnd(1, 2), rnd(2.5, 5)), M(0x6a6256)); w.position.y = w.geometry.parameters.height / 2; g.add(w);
+    g.userData = { minX: 5, rangeX: 3 }; return g;
+  },
+  tapTap() { // parked tap-tap: colourful pickup with a painted cabin
+    const g = new THREE.Group(), c = pick(HOUSE_COLORS);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 2.6), M(c)); cab.position.set(0, 1.3, .6); g.add(cab);
+    const front = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.1, 1.2), M(pick(HOUSE_COLORS))); front.position.set(0, 1, -1.3); g.add(front);
+    for (const [x, z] of [[-.8, -1.2], [.8, -1.2], [-.8, 1.2], [.8, 1.2]]) { const wh = new THREE.Mesh(wheelG, darkM); wh.rotation.z = Math.PI / 2; wh.position.set(x, .42, z); g.add(wh); }
+    g.userData = { minX: 4.7, rangeX: .4, face: [] }; return g;
+  }
+};
+
+// Far away, not bent and not fogged: mountains and landmarks against the sky
+const skyline = new THREE.Group(); scene.add(skyline);
+const skyM = c => new THREE.MeshBasicMaterial({ color: c, fog: false });
+function mountains(c, n = 9, hMin = 18, hMax = 38, wide = 1) {
+  for (let i = 0; i < n; i++) {
+    const h = rnd(hMin, hMax), m = new THREE.Mesh(new THREE.ConeGeometry(h * rnd(1.1, 1.8) * wide, h, 6), skyM(c));
+    m.position.set(-170 + i * (340 / n) + rnd(-15, 15), h / 2 - 8, -185 + rnd(-8, 8)); skyline.add(m);
+  }
+}
+const LANDMARKS = {
+  citadelle(c) { // Citadelle Laferriere on its peak
+    const peak = new THREE.Mesh(new THREE.CylinderGeometry(11, 55, 50, 7), skyM(c)); peak.position.set(25, 17, -176); skyline.add(peak);
+    const fortM = skyM(0x3a3e48), litM = skyM(0xffd27a);
+    const f1 = new THREE.Mesh(new THREE.BoxGeometry(26, 9, 10), fortM); f1.position.set(25, 46.4, -174); skyline.add(f1);
+    const prow = new THREE.Mesh(new THREE.CylinderGeometry(0, 7, 9, 3), fortM); prow.rotation.set(Math.PI / 2, 0, Math.PI / 2); prow.position.set(41, 46.4, -174); skyline.add(prow);
+    const f2 = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 8), fortM); f2.position.set(21, 53.8, -174); skyline.add(f2);
+    for (let i = 0; i < 6; i++) { const w = new THREE.Mesh(new THREE.PlaneGeometry(.9, .9), litM); w.position.set(15 + i * 3.4, 46.4, -168.9); skyline.add(w); }
+  },
+  cityLights(c) { // the mornes above Port-au-Prince, dotted with house lights
+    const pts = [];
+    for (let i = 0; i < 420; i++) { const x = rnd(-150, 150), y = rnd(-5, 22 - Math.abs(x) * .06); pts.push(x, y, -178 + rnd(-3, 3)); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    skyline.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffc870, size: 1.1, fog: false })));
+  },
+  lighthouse(c, side) { // Mole Saint-Nicolas cliff and lighthouse
+    const cliff = new THREE.Mesh(new THREE.BoxGeometry(60, 20, 20), skyM(c)); cliff.position.set(side * 70, 2, -175); skyline.add(cliff);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.4, 16, 8), skyM(0xd8d8d0)); tower.position.set(side * 55, 20, -170); skyline.add(tower);
+    const light = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 8), skyM(0xfff0a0)); light.position.set(side * 55, 29, -170); skyline.add(light);
+  },
+  church(c) { // church on the hill above Miragoane
+    const hill = new THREE.Mesh(new THREE.CylinderGeometry(15, 45, 30, 7), skyM(c)); hill.position.set(32, 5, -174); skyline.add(hill);
+    const cm = skyM(0xd8d4cc), body = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 6), cm); body.position.set(32, 24, -172); skyline.add(body);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(3.6, 12, 3.6), cm); tower.position.set(26, 26, -171); skyline.add(tower);
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(2.6, 5, 4), skyM(0x9a3a2a)); spire.position.set(26, 34.5, -171); skyline.add(spire);
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(.5, 3, .5), cm); cross.position.set(26, 38.5, -171); skyline.add(cross);
+  },
+  island(c, side) { // Ile-a-Vache out at sea
+    const isl = new THREE.Mesh(new THREE.ConeGeometry(48, 16, 7), skyM(c)); isl.position.set(side * 75, 0, -165); isl.scale.z = .4; skyline.add(isl);
+  },
+  fort(c, side) { // Fort-Liberte: low fort walls on the bay
+    for (let i = 0; i < 5; i++) { const w = new THREE.Mesh(new THREE.BoxGeometry(9, 4, 3), skyM(0x4a4640)); w.position.set(side * (40 + i * 9), 0, -165 - (i % 2) * 4); skyline.add(w); }
+  }
+};
+
+// The ten maps
+const MAPS = [
+  { id: 'artibonite', name: 'Artibonite', sub: 'La forêt de minuit', sky: 0x0a1330, fog: [16, 80],
+    grass: ['#12261a', ['#1a3524', '#0c1a12', '#21402b']], path: ['#4a3a2a', ['#5a4732', '#3a2c1f', '#6b5a44', '#2e241a']],
+    items: [['pine', 70], ['bush', 40]], hills: 0x141f3c, flies: 0xfff27a },
+  { id: 'ouest', name: 'Ouest', sub: 'Port-au-Prince', sky: 0x161428, fog: [18, 85],
+    grass: ['#2c2b2e', ['#353438', '#232226', '#3a3530']], path: ['#2a2a2e', ['#333338', '#222226', '#3d3d42']], dash: true,
+    items: [['house', 38], ['lampPost', 14], ['tapTap', 6], ['mango', 6], ['bush', 10]], hills: 0x1c1a32, mark: 'cityLights', flies: 0 },
+  { id: 'nord', name: 'Nord', sub: 'Cap-Haïtien · Citadelle Laferrière', sky: 0x0b1a30, fog: [16, 80],
+    grass: ['#0f2a17', ['#163a20', '#0a1e10', '#1d4528']], path: ['#5a3324', ['#6a3e2c', '#45261a', '#7a4a34']],
+    items: [['mango', 26], ['banana', 22], ['palm', 10], ['bush', 30], ['house', 6]], hills: 0x13243a, mark: 'citadelle', flies: 0xfff27a },
+  { id: 'nordest', name: 'Nord-Est', sub: 'Fort-Liberté · salines', sky: 0x0c1630, fog: [18, 85], sea: 1,
+    grass: ['#2b2a1a', ['#363420', '#22210f', '#403c26']], path: ['#4e4638', ['#5a5244', '#3e382c', '#665c4c']],
+    items: [['dryBush', 30], ['cactus', 10], ['salt', 18], ['shorePalm', 10], ['wall', 5]], hills: 0x18203a, mark: 'fort', flies: 0xfff27a },
+  { id: 'nordouest', name: 'Nord-Ouest', sub: 'Môle-Saint-Nicolas · le phare', sky: 0x0d1430, fog: [18, 90], sea: -1,
+    grass: ['#3a3220', ['#463c28', '#2c2618', '#524632']], path: ['#5e4e3a', ['#6a5a44', '#4c3e2e', '#76664e']],
+    items: [['cactus', 34], ['rock', 18], ['dryBush', 16], ['boat', 6]], hills: 0x1a1e36, mark: 'lighthouse', flies: 0 },
+  { id: 'centre', name: 'Centre', sub: 'Plateau Central · Hinche', sky: 0x0e1a2c, fog: [18, 90],
+    grass: ['#2a3a18', ['#344620', '#202e12', '#3e522a']], path: ['#6e3a22', ['#7e462c', '#5a2e1a', '#8a5236']],
+    items: [['mango', 34], ['palm', 8], ['bush', 24], ['banana', 8], ['house', 4]], hills: 0x162238, wide: 2.2, flies: 0xfff27a },
+  { id: 'sudest', name: 'Sud-Est', sub: 'Jacmel · gingerbread et carnaval', sky: 0x170f2e, fog: [16, 82], sea: 1,
+    grass: ['#173020', ['#1e3c28', '#102418', '#264a30']], path: ['#5a5048', ['#6a6056', '#4a4038', '#787068']],
+    items: [['ginger', 24], ['maskPole', 12], ['shorePalm', 14], ['banana', 6]], hills: 0x1e1838, flies: 0xffb8f0 },
+  { id: 'sud', name: 'Sud', sub: 'Les Cayes · Île-à-Vache', sky: 0x0a1836, fog: [18, 90], sea: -1,
+    grass: ['#183a22', ['#1f462a', '#122e1a', '#285234']], path: ['#5a4a36', ['#66563e', '#4a3c2c', '#726048']],
+    items: [['palm', 26], ['shorePalm', 16], ['boat', 8], ['bush', 18], ['house', 6]], hills: 0x12223e, mark: 'island', flies: 0xfff27a },
+  { id: 'grandanse', name: "Grand'Anse", sub: 'Jérémie · forêt verte', sky: 0x081a22, fog: [12, 66],
+    grass: ['#0b2a14', ['#10361a', '#071e0e', '#164222']], path: ['#3e2e20', ['#4a3828', '#2e2218', '#56422e']],
+    items: [['breadfruit', 26], ['banana', 30], ['palm', 10], ['bush', 40]], hills: 0x0e2a2c, tall: 1.6, flies: 0xb8ff9a },
+  { id: 'nippes', name: 'Nippes', sub: 'Miragoâne · l’étang', sky: 0x0c1a30, fog: [16, 82], sea: 1, lake: true,
+    grass: ['#163322', ['#1d3e2a', '#10261a', '#244a32']], path: ['#54402c', ['#644c36', '#423222', '#705840']],
+    items: [['banana', 24], ['mango', 14], ['reeds', 20], ['bush', 20], ['house', 6]], hills: 0x15223a, mark: 'church', flies: 0xfff27a }
+];
+
+// Water beside the road (sea or lake) and a strip of sand
+const seaT = noiseTex('#0e2238', ['#14304e', '#0a1a2c', '#3a5a80'], 1500, 3);
+seaT.wrapS = seaT.wrapT = THREE.RepeatWrapping; seaT.repeat.set(10, 30);
+const sea = new THREE.Mesh(new THREE.PlaneGeometry(100, 240, 4, 80), new THREE.MeshLambertMaterial({ map: seaT, emissive: 0x081828 }));
+sea.rotation.x = -Math.PI / 2; sea.position.set(0, .03, -100); scene.add(sea);
+const sandT = noiseTex('#9c8650', ['#ab9560', '#8a7444', '#b8a270'], 1500, 2);
+sandT.wrapS = sandT.wrapT = THREE.RepeatWrapping; sandT.repeat.set(1, 40);
+const sand = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 240, 2, 80), new THREE.MeshLambertMaterial({ map: sandT }));
+sand.rotation.x = -Math.PI / 2; sand.position.set(0, .02, -100); scene.add(sand);
+
+function paint(tex, base, dots, n = 2200, size = 3) {
+  const g = tex.image.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < n; i++) { g.fillStyle = dots[i % dots.length]; const s = Math.random() * size + 1; g.fillRect(Math.random() * 256, Math.random() * 256, s, s); }
+  tex.needsUpdate = true;
+}
+const flyMat = { m: null };
+
+function applyMap(idx) {
+  const m = MAPS[(idx % MAPS.length + MAPS.length) % MAPS.length];
+  MAP = m;
+  scene.background.setHex(m.sky); scene.fog.color.setHex(m.sky); scene.fog.near = m.fog[0]; scene.fog.far = m.fog[1];
+  paint(grassT, m.grass[0], m.grass[1], 2500, 3);
+  paint(pathT, m.path[0], m.path[1], 1800, 4);
+  if (m.dash) { const g = pathT.image.getContext('2d'); g.fillStyle = '#d8d0a0'; for (let y = 0; y < 256; y += 64) { g.fillRect(0, y, 3, 34); g.fillRect(253, y, 3, 34); } pathT.needsUpdate = true; }
+  sideTex.needsUpdate = true;
+  const water = m.sea || 0;
+  sea.visible = sand.visible = !!water;
+  if (water) {
+    const start = m.lake ? 11 : 7.9;
+    sea.position.x = water * (start + 50);
+    sand.visible = !m.lake; sand.position.x = water * 5.8;
+  }
+  // rebuild what stands along the road
+  for (const s of scenery) scene.remove(s);
+  scenery.length = 0;
+  for (const [kind, n] of m.items) {
+    for (let i = 0; i < n; i++) {
+      const o = B[kind]();
+      o.userData.minX = o.userData.minX || 5.2; o.userData.rangeX = o.userData.rangeX || 10;
+      if (m.tall && (kind === 'breadfruit' || kind === 'banana')) o.scale.multiplyScalar(m.tall);
+      placeSide(o, o.userData.minX, o.userData.rangeX);
+      o.position.z = 12 - Math.random() * 160;
+      if (o.userData.face) o.rotation.y = o.position.x < 0 ? 0 : Math.PI; // houses face the road
+      else if (kind !== 'boat') o.rotation.y = rnd(0, 6);
+      bend(o); scene.add(o); scenery.push(o);
+    }
+  }
+  // skyline
+  while (skyline.children.length) skyline.remove(skyline.children[0]);
+  mountains(m.hills, 9, 16, 36, m.wide || 1);
+  if (m.mark) LANDMARKS[m.mark](m.hills, water || 1);
+  flyPoints.visible = !!m.flies; if (m.flies) flyPoints.material.color.setHex(m.flies);
+  $('mapName').textContent = m.name; $('mapSub').textContent = m.sub;
+  try { localStorage.setItem('zonbiMap', m.id); } catch (e) {}
+  return m;
+}
+let mapIdx = 0;
+try { mapIdx = Math.max(0, MAPS.findIndex(m => m.id === localStorage.getItem('zonbiMap'))); } catch (e) {}
+applyMap(mapIdx);
 bend(scene);
 bend(makeArrow()); bend(new THREE.Mesh(debrisG, logM)); bend(new THREE.Mesh(debrisG, metalM));
 camera.position.copy(camTitle); look.copy(lookTitle); camera.lookAt(look);
@@ -915,13 +1190,16 @@ camera.position.copy(camTitle); look.copy(lookTitle); camera.lookAt(look);
 function moveWorld(dz) {
   for (const s of scenery) {
     s.position.z += dz;
-    if (s.position.z > 14) { s.position.z -= 160; placeSide(s, s.userData.minX, s.userData.rangeX); }
+    if (s.position.z > 14) {
+      s.position.z -= 160; placeSide(s, s.userData.minX, s.userData.rangeX);
+      if (s.userData.face) s.rotation.y = s.position.x < 0 ? 0 : Math.PI;
+    }
   }
   for (let i = 0; i < flyCount; i++) {
     flyPos[i * 3 + 2] += dz;
     if (flyPos[i * 3 + 2] > 10) flyPos[i * 3 + 2] -= 100;
   }
-  pathT.offset.y += dz / 6; grassT.offset.y += dz / 6;
+  pathT.offset.y += dz / 6; grassT.offset.y += dz / 6; sandT.offset.y += dz / 6; seaT.offset.y += dz / 6;
 }
 
 function tick() {

@@ -1,6 +1,7 @@
 // Keeps the game and its libraries on the phone so it plays without internet
-const CACHE = 'zonbi-v3';
-const FILES = ['./', './index.html', './manifest.json', './icon.svg', './cine-intro.js', './cine-death.js', './cine-record.js',
+const CACHE = 'zonbi-v4';
+const FILES = ['./', './index.html', './manifest.json', './icon.svg', './cine-intro.js', './cine-death.js', './cine-record.js', './models/boy.js', './models/zonbi.js',
+  'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js',
   'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js',

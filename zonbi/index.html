@@ -518,11 +518,12 @@ function fire() {
 const SHOOTABLE = { block: 1, log: 1, barrow: 1, branch: 1, van: 1, runner: 1, chest: 1 };
 
 /* ---------- Game state ---------- */
-const MAX_SPEED = 28;
+const MAX_SPEED = 40;
 let state = 'title', speed = 0, elapsed = 0, dist = 0, sinceRow = 0, nailT = 0;
 let coinsRun = 0, totalCoins = 0, bowT = 0, shots = 0, wingT = 0, graceT = 0, calm = 0, lastFull = false;
 let coins = [], arrows = [], debris = [], flyCoins = [];
-let nextTurnAt = 160, turnAnim = 0, turnDir = 0;
+let nextTurnAt = 160, turnAnim = 0, turnDir = 0, preP = 0, turnP0 = 0;
+const ease = p => p * p * (3 - 2 * p);
 // Seeded random for the road, so both duel players get the same obstacles
 function mulberry32(a) {
   return function () {
@@ -547,7 +548,7 @@ function resetWorld() {
   for (const f of flyCoins) scene.remove(f.m);
   coins = []; arrows = []; debris = []; flyCoins = [];
   coinsRun = 0; bowT = 0; shots = 0; wingT = 0; graceT = 0; calm = 0; lastFull = false;
-  nextTurnAt = 160; turnAnim = 0;
+  nextTurnAt = 160; turnAnim = 0; preP = 0;
   lane = 1; py = 0; vy = 0; sliding = 0; danger = 0; shake = 0; nailT = 0;
   speed = 0; elapsed = 0; dist = 0; sinceRow = 0;
   boy.position.set(0, 0, 0); boy.rotation.set(0, 0, 0); body.scale.set(1, 1, 1); body.rotation.set(0, 0, 0);
@@ -924,7 +925,8 @@ function tick() {
   if (running) {
     elapsed += dt;
     nailT = Math.max(0, nailT - dt);
-    const target = Math.min(MAX_SPEED, 12 + elapsed * .2) * (nailT > 0 ? .7 : 1);
+    // fast at first, then keeps creeping up: ~24 at 1 min, ~31 at 2 min, ~37 at 4 min, 40 max
+    const target = Math.min(MAX_SPEED, 12 + 16 * (1 - Math.exp(-elapsed / 60)) + elapsed * .04) * (nailT > 0 ? .7 : 1);
     speed += (target - speed) * Math.min(1, dt * 1.5);
     const dz = speed * dt;
     dist += dz; sinceRow += dz;
@@ -959,7 +961,7 @@ function tick() {
       if (o.mesh.userData.spin) o.mesh.userData.spin.rotation.y += dt * 3;
       if (o.type === 'turn') {
         if (!o.turned && wingT > 0 && z > -12) o.turned = true; // with wings he turns by himself
-        if (o.turned && z > -1.5) { o.kill = true; turnAnim = 1; turnDir = o.dir; }
+        if (o.turned && z > -.3) { o.kill = true; turnAnim = 1; turnDir = o.dir; turnP0 = preP; preP = 0; }
         else if (!o.turned && z > .6) { caught('turn'); break; }
       } else if (!o.done && !o.kill && z > -half && z < half && Math.abs(boy.position.x - LANES[o.lane]) < 1.0) {
         const tp = o.type;
@@ -1098,6 +1100,24 @@ function tick() {
     camera.position.set(boy.position.x * .55, camRun.y + py * .3, camRun.z);
     look.set(boy.position.x * .7, lookRun.y + py * .6, lookRun.z);
   }
+  // Turns: the camera swings round the boy, half before the corner and half after, and the boy turns with it
+  let turnA = 0;
+  const tj = state !== 'dead' && obstacles.find(o => o.type === 'turn' && o.turned && !o.kill);
+  if (tj) {
+    const want = .5 * Math.min(1, Math.max(0, (tj.mesh.position.z + 14) / 13.7));
+    preP += (want - preP) * Math.min(1, dt * 8);
+    turnA = -tj.dir * Math.PI / 2 * ease(preP);
+  } else if (turnAnim > 0) {
+    turnAnim = Math.max(0, turnAnim - dt / .9);
+    const p = turnP0 + (1 - turnP0) * (1 - turnAnim);
+    turnA = turnDir * Math.PI / 2 * (1 - ease(p));
+  }
+  if (turnA && state !== 'title' && state !== 'swing') {
+    const pivot = new THREE.Vector3(boy.position.x, 0, 0), up = new THREE.Vector3(0, 1, 0);
+    camera.position.sub(pivot).applyAxisAngle(up, turnA).add(pivot);
+    look.sub(pivot).applyAxisAngle(up, turnA).add(pivot);
+  }
+  boy.rotation.y = state === 'dead' ? boy.rotation.y : turnA;
   if (shake > 0) {
     shake = Math.max(0, shake - dt);
     camera.position.x += (Math.random() - .5) * shake;
@@ -1116,10 +1136,7 @@ function tick() {
   if (obstacles.some(o => o.type === 'turn')) curveTarget = 0; // straight road up to a turn
   curveU.value += (curveTarget - curveU.value) * Math.min(1, dt * .6);
   camera.rotation.z -= curveU.value * 15; // lean into the bend
-  if (turnAnim > 0) { // swing the view round after a turn
-    turnAnim = Math.max(0, turnAnim - dt / .45);
-    camera.rotateY(turnDir * Math.PI / 2 * .8 * turnAnim * turnAnim);
-  }
+
   $('vig').style.opacity = state === 'dead' ? 1 : danger > 0 || nailT > 0 ? .7 : 0;
 
   renderer.render(scene, camera);

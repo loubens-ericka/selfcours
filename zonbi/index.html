@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Zonbi Run</title>
+<meta name="claude:search" content="Jeu de course infinie en 3D, dans le style de Temple Run. Un petit garçon court la nuit dans une forêt, poursuivi par un zombie haïtien couvert d'un drap blanc. Le joueur glisse le doigt ou utilise les flèches pour changer de voie, sauter par-dessus les troncs et se baisser sous les branches. La vitesse augmente jusqu'à un palier.">
+<link href="https://fonts.googleapis.com/css2?family=Creepster&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0a1330;color:#f3f0e0;font:16px/1.4 Nunito,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{display:block;position:fixed;inset:0}
+#hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;padding:max(14px,env(safe-area-inset-top)) 18px 0;pointer-events:none;font-weight:800;text-shadow:0 2px 6px #000}
+#dist{font-size:30px}
+#best{font-size:15px;opacity:.8;text-align:right}
+#vig{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 120px 40px rgba(180,0,0,.75);opacity:0;transition:opacity .3s}
+.ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:14px;padding:24px 20px max(34px,env(safe-area-inset-bottom));text-align:center;background:linear-gradient(transparent 35%,rgba(5,8,20,.92))}
+.hide,#hud.hide{display:none}
+h1{font:400 clamp(52px,14vw,96px)/1 Creepster,cursive;margin:0;color:#f4f1d8;text-shadow:0 0 24px rgba(200,220,255,.5),0 4px 0 #000;letter-spacing:2px}
+p{margin:0;max-width:34ch}
+.watch{font:800 34px/1 Nunito,monospace;background:#111;border:4px solid #8a7d5a;border-radius:16px;padding:8px 16px;color:#ff4b3a;text-shadow:0 0 10px #ff4b3a;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.35}}
+button{font:800 22px Nunito,sans-serif;background:#d23b2a;color:#fff;border:0;border-radius:40px;padding:14px 46px;min-height:54px;box-shadow:0 5px 0 #7a1a10;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 2px 0 #7a1a10}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.help{font-size:14px;opacity:.75}
+#over h2{font:400 clamp(40px,11vw,70px)/1 Creepster,cursive;margin:0;color:#ff5a46;text-shadow:0 4px 0 #000}
+#score{font-size:24px;font-weight:800}
+#coins{font-size:18px;color:#ffd84a}
+#opp{font-size:17px;color:#9fe3ff;text-align:right}
+.alt{background:#2a6fd6;box-shadow:0 5px 0 #143a7a}
+.ghost{background:transparent;box-shadow:none;border:2px solid #f3f0e0aa;font-size:18px;padding:10px 30px;min-height:46px}
+.small{font-size:17px;padding:10px 26px;min-height:44px}
+.panel{justify-content:center;background:rgba(5,8,20,.95);overflow-y:auto}
+#duel h2,#over h2{font:400 clamp(40px,11vw,70px)/1 Creepster,cursive;margin:0;text-shadow:0 4px 0 #000}
+#duel h2{color:#9fe3ff}
+#over h2.win{color:#ffd84a}
+#dQR img{width:min(70vw,280px);image-rendering:pixelated;border-radius:10px;display:block}
+#dCam{width:min(80vw,320px);border-radius:12px;border:3px solid #9fe3ff}
+#dBtns{display:flex;flex-direction:column;gap:12px;align-items:center}
+#dManual{max-width:340px;width:100%;text-align:left;font-size:15px}
+#dManual summary{cursor:pointer;opacity:.8;min-height:44px;display:flex;align-items:center}
+#dManual label{display:block;margin-top:8px;font-size:14px;opacity:.8}
+#dManual textarea{width:100%;font:16px monospace;border-radius:8px;border:0;padding:8px;margin:4px 0 8px}
+#cd{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:400 min(40vw,220px)/1 Creepster,cursive;color:#ffd84a;text-shadow:0 0 30px rgba(255,200,60,.6),0 6px 0 #000;pointer-events:none}
+#cd.hide{display:none}
+#total{font-size:16px;color:#ffd84a}
+#power{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 76px);left:12px;right:12px;text-align:center;font-weight:800;font-size:16px;color:#9fe3ff;text-shadow:0 2px 6px #000;pointer-events:none}
+#turn{position:fixed;top:34%;left:0;right:0;text-align:center;font:400 clamp(40px,10vw,64px)/1 Creepster,cursive;color:#ffd84a;text-shadow:0 0 18px rgba(255,200,60,.6),0 4px 0 #000;pointer-events:none}
+#nail{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 48px);left:0;right:0;text-align:center;font-weight:800;font-size:18px;color:#ffd84a;text-shadow:0 2px 6px #000;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="vig"></div>
+<div id="hud" class="hide"><div><div id="dist">0 m</div><div id="coins">0 pavé</div></div><div><div id="best"></div><div id="opp"></div></div></div>
+<div id="nail"></div>
+<div id="power"></div>
+<div id="turn"></div>
+
+<div id="intro" class="ov">
+  <div class="watch">00:00</div>
+  <h1>Zonbi Run</h1>
+  <p>Il est minuit dans la forêt… et quelque chose te suit.</p>
+  <button id="go">Courir !</button>
+  <button id="duelBtn" class="alt">Duel 1v1</button>
+  <p class="help">Glisse le doigt ← → pour changer de voie, ↑ pour sauter, ↓ pour te baisser. Sur ordinateur, utilise les flèches. Attention aux peaux de banane, aux clous et aux autres zonbis ! Ramasse les pavés, les coffres, l'arc (touche l'écran pour tirer) et les ailes. Aux virages, glisse du côté de la flèche !</p>
+</div>
+
+<div id="over" class="ov hide">
+  <h2 id="overT">Le zonbi t'a attrapé !</h2>
+  <div id="score"></div>
+  <div id="total"></div>
+  <button id="again">Rejouer</button>
+  <button id="quitDuel" class="ghost hide">Quitter le duel</button>
+</div>
+
+<div id="duel" class="ov panel hide">
+  <h2 id="dTitle">Duel 1v1</h2>
+  <p id="dMsg"></p>
+  <div id="dQR"></div>
+  <video id="dCam" class="hide" playsinline muted></video>
+  <div id="dBtns"></div>
+  <details id="dManual" class="hide">
+    <summary>Pas de caméra ? Copier / coller le code</summary>
+    <label for="dOut">Ton code</label>
+    <textarea id="dOut" rows="2" readonly></textarea>
+    <label for="dIn">Code de ton adversaire</label>
+    <textarea id="dIn" rows="2"></textarea>
+    <button id="dPaste" class="small">Valider le code</button>
+  </details>
+</div>
+<div id="cd" class="hide"></div>
+
+<script>
+// Install as an app and work offline, when served from a real website (not inside Claude)
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.hostname)) {
+  const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; document.head.appendChild(l);
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+let best = 0;
+try { best = +localStorage.getItem('zonbiBest') || 0; } catch (e) {}
+
+/* ---------- Scene ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+
+const SKY = 0x0a1330;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 16, 80);
+
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 250);
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+scene.add(new THREE.HemisphereLight(0x7088c8, 0x0c1410, 0.8));
+const moonLight = new THREE.DirectionalLight(0xaac4ff, 0.7);
+moonLight.position.set(-10, 20, -10);
+scene.add(moonLight);
+const lamp = new THREE.PointLight(0xffc77a, 1.0, 12, 2);
+scene.add(lamp);
+
+// Curved road: every material bends the world ahead of the boy to the left or right
+const curveU = { value: 0 };
+function bend(obj) {
+  obj.traverse(o => {
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) {
+      if (m.userData.bent || m.fog === false) continue; // the sky stays put
+      m.userData.bent = true;
+      m.onBeforeCompile = sh => {
+        sh.uniforms.uCurve = curveU;
+        sh.vertexShader = 'uniform float uCurve;\n' + sh.vertexShader.replace('#include <project_vertex>', `
+          vec4 mvPosition = modelMatrix * vec4( transformed, 1.0 );
+          float cz = min( mvPosition.z, 0.0 );
+          mvPosition.x += uCurve * cz * cz;
+          mvPosition.y -= 0.0006 * cz * cz;
+          mvPosition = viewMatrix * mvPosition;
+          gl_Position = projectionMatrix * mvPosition;`);
+      };
+      m.needsUpdate = true;
+    }
+  });
+}
+let curveTarget = 0, curveTimer = 3;
+
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  return new THREE.CanvasTexture(c);
+}
+
+// Moon, halo, stars
+const moon = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 16), new THREE.MeshBasicMaterial({ color: 0xf4f1d8, fog: false }));
+moon.position.set(-35, 40, -170);
+scene.add(moon);
+const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: canvasTex(128, 128, g => {
+    const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    r.addColorStop(0, 'rgba(220,230,255,.6)'); r.addColorStop(1, 'rgba(220,230,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  }), fog: false, transparent: true, depthWrite: false
+}));
+halo.scale.set(45, 45, 1); halo.position.copy(moon.position); scene.add(halo);
+{
+  const pts = [];
+  for (let i = 0; i < 300; i++) pts.push((Math.random() - .5) * 400, 30 + Math.random() * 90, -180 - Math.random() * 20);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, fog: false })));
+}
+
+// Ground and path
+function noiseTex(base, dots, n, size) {
+  return canvasTex(256, 256, g => {
+    g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = dots[i % dots.length];
+      const s = Math.random() * size + 1;
+      g.fillRect(Math.random() * 256, Math.random() * 256, s, s);
+    }
+  });
+}
+const grassT = noiseTex('#12261a', ['#1a3524', '#0c1a12', '#21402b'], 2500, 3);
+grassT.wrapS = grassT.wrapT = THREE.RepeatWrapping; grassT.repeat.set(20, 40);
+const grass = new THREE.Mesh(new THREE.PlaneGeometry(120, 240, 12, 80), new THREE.MeshLambertMaterial({ map: grassT }));
+grass.rotation.x = -Math.PI / 2; grass.position.z = -100; scene.add(grass);
+
+const pathT = noiseTex('#4a3a2a', ['#5a4732', '#3a2c1f', '#6b5a44', '#2e241a'], 1800, 4);
+pathT.wrapS = pathT.wrapT = THREE.RepeatWrapping; pathT.repeat.set(2, 40);
+const path = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 240, 2, 80), new THREE.MeshLambertMaterial({ map: pathT }));
+path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, -100); scene.add(path);
+
+const LANES = [-2.2, 0, 2.2];
+
+// Trees and bushes (recycled)
+const trunkG = new THREE.CylinderGeometry(.25, .35, 2.4, 6), coneG = new THREE.ConeGeometry(1.6, 3.2, 7);
+const trunkM = new THREE.MeshLambertMaterial({ color: 0x2b1d14 });
+const leafM = [0x16301f, 0x1b3a26, 0x10261a].map(c => new THREE.MeshLambertMaterial({ color: c }));
+const scenery = [];
+function placeSide(o, minX, rangeX) {
+  o.position.x = (Math.random() < .5 ? -1 : 1) * (minX + Math.random() * rangeX);
+}
+for (let i = 0; i < 70; i++) {
+  const t = new THREE.Group();
+  const tr = new THREE.Mesh(trunkG, trunkM); tr.position.y = 1.2; t.add(tr);
+  const k = 1 + Math.floor(Math.random() * 2);
+  for (let j = 0; j <= k; j++) {
+    const c = new THREE.Mesh(coneG, leafM[(i + j) % 3]);
+    c.position.y = 2.6 + j * 1.3; c.scale.setScalar(1 - j * .22); t.add(c);
+  }
+  placeSide(t, 5.2, 10);
+  t.position.z = 12 - Math.random() * 150;
+  t.scale.setScalar(.8 + Math.random() * .9);
+  t.rotation.y = Math.random() * 6;
+  t.userData = { minX: 5.2, rangeX: 10 };
+  scene.add(t); scenery.push(t);
+}
+const bushG = new THREE.IcosahedronGeometry(.7, 0);
+for (let i = 0; i < 40; i++) {
+  const b = new THREE.Mesh(bushG, leafM[i % 3]);
+  placeSide(b, 4.1, 1);
+  b.position.y = .3; b.position.z = 12 - Math.random() * 150;
+  b.scale.set(1 + Math.random(), .6 + Math.random() * .5, 1 + Math.random());
+  b.userData = { minX: 4.1, rangeX: 1 };
+  scene.add(b); scenery.push(b);
+}
+
+// Fireflies
+const flyCount = 50, flyPos = new Float32Array(flyCount * 3);
+for (let i = 0; i < flyCount; i++) {
+  flyPos[i * 3] = (Math.random() - .5) * 24;
+  flyPos[i * 3 + 1] = .5 + Math.random() * 3;
+  flyPos[i * 3 + 2] = 10 - Math.random() * 90;
+}
+const flyGeo = new THREE.BufferGeometry();
+flyGeo.setAttribute('position', new THREE.BufferAttribute(flyPos, 3));
+scene.add(new THREE.Points(flyGeo, new THREE.PointsMaterial({ color: 0xfff27a, size: .14 })));
+
+/* ---------- Characters ---------- */
+const lam = c => new THREE.MeshLambertMaterial({ color: c });
+function box(w, h, d, c) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lam(c)); }
+
+// The boy
+const boy = new THREE.Group(); scene.add(boy);
+const body = new THREE.Group(); boy.add(body);
+const SKIN = 0x6b4226;
+const torso = box(.62, .7, .36, 0xd23b2a); torso.position.y = 1.15; body.add(torso);
+const pack = box(.46, .5, .2, 0x2d5a3a); pack.position.set(0, 1.18, .27); body.add(pack);
+const head = new THREE.Mesh(new THREE.SphereGeometry(.3, 16, 12), lam(SKIN)); head.position.y = 1.78; body.add(head);
+const hair = new THREE.Mesh(new THREE.SphereGeometry(.315, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), lam(0x111111));
+hair.position.y = 1.8; body.add(hair);
+function limb(w, h, c, y, x) {
+  const p = new THREE.Group(); p.position.set(x, y, 0);
+  const m = box(w, h, w, c); m.position.y = -h / 2; p.add(m);
+  body.add(p); return p;
+}
+const legL = limb(.22, .78, 0x2a3b66, .82, -.15), legR = limb(.22, .78, 0x2a3b66, .82, .15);
+const armL = limb(.17, .62, SKIN, 1.46, -.41), armR = limb(.17, .62, SKIN, 1.46, .41);
+const watch = box(.2, .1, .2, 0xc9b26a); watch.position.y = -.5; armL.add(watch);
+let boyWings, boyBow; // built once the wing and bow shapes exist
+
+// Zombies: white sheet, only the face shows
+const sheetM = new THREE.MeshLambertMaterial({ color: 0xf2f2ee, emissive: 0x30303a, side: THREE.DoubleSide });
+const faceM = lam(0x8d978a), blackM = new THREE.MeshBasicMaterial({ color: 0x050505 }), eyeM = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
+const sheetG = new THREE.CylinderGeometry(.42, 1.0, 2.3, 14, 4, true), zHeadG = new THREE.SphereGeometry(.45, 16, 12);
+const faceG = new THREE.CircleGeometry(.27, 20), sockG = new THREE.CircleGeometry(.07, 12), eyeG = new THREE.CircleGeometry(.03, 8);
+const mouthG = new THREE.PlaneGeometry(.18, .05), zArmG = new THREE.CylinderGeometry(.11, .16, 1.1, 8);
+function buildZombie() {
+  const z = new THREE.Group(), arms = [];
+  const s = new THREE.Mesh(sheetG, sheetM); s.position.y = 1.25; z.add(s);
+  const h = new THREE.Mesh(zHeadG, sheetM); h.position.y = 2.55; z.add(h);
+  const f = new THREE.Mesh(faceG, faceM); f.position.set(0, 2.55, -.43); f.rotation.y = Math.PI; z.add(f);
+  for (const x of [-.1, .1]) {
+    const sock = new THREE.Mesh(sockG, blackM); sock.position.set(x, 2.62, -.445); sock.rotation.y = Math.PI; z.add(sock);
+    const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(x, 2.62, -.45); eye.rotation.y = Math.PI; z.add(eye);
+  }
+  const m = new THREE.Mesh(mouthG, blackM); m.position.set(0, 2.44, -.445); m.rotation.y = Math.PI; z.add(m);
+  for (const x of [-.45, .45]) {
+    const a = new THREE.Mesh(zArmG, sheetM);
+    a.rotation.x = -Math.PI / 2 + .15; a.position.set(x, 1.95, -.55); z.add(a); arms.push(a);
+  }
+  z.userData = { sheet: s, arms };
+  return z;
+}
+const zom = buildZombie(); zom.scale.setScalar(.85); scene.add(zom);
+const sheet = zom.userData.sheet, zArms = zom.userData.arms;
+
+/* ---------- Obstacles ---------- */
+const logG = new THREE.CylinderGeometry(.36, .36, 2.0, 9);
+const logM = lam(0x5a3a22), mossM = lam(0x2f5a2a), stoneM = lam(0x6f7378), postM = lam(0x2b1d14);
+const rockG = new THREE.DodecahedronGeometry(.95, 0);
+const VAN_COLORS = [0x2a6fd6, 0xe0b020, 0xc8322a, 0x2f9e5a, 0xd4508f];
+const wheelG = new THREE.CylinderGeometry(.42, .42, .3, 12), darkM = lam(0x15181c);
+const lightM = new THREE.MeshBasicMaterial({ color: 0xfff0a0 });
+const yellowM = new THREE.MeshLambertMaterial({ color: 0xf2d230, emissive: 0x4a3c00 });
+const bananaG = new THREE.TorusGeometry(.3, .09, 6, 12, Math.PI * .9);
+const nailM = new THREE.MeshLambertMaterial({ color: 0xc8ccd2, emissive: 0x333840 }), nailG = new THREE.ConeGeometry(.045, .32, 5);
+const LEN = { van: 4.4, block: 1.2, log: 1, branch: 1, barrow: 1.5, banana: .8, nails: .9, runner: 1.2, chest: 1.1, bow: .9, wings: .9 };
+const metalM = lam(0x7d858c);
+
+// Coins shaped like a Haitian paving stone (adoquin)
+const paveShape = new THREE.Shape();
+paveShape.moveTo(-.5, -1);
+for (const [x, y] of [[.5, -1], [.5, -.45], [.3, -.3], [.3, .3], [.5, .45], [.5, 1], [-.5, 1], [-.5, .45], [-.3, .3], [-.3, -.3], [-.5, -.45], [-.5, -1]]) paveShape.lineTo(x, y);
+const coinG = new THREE.ExtrudeGeometry(paveShape, { depth: .25, bevelEnabled: true, bevelSize: .05, bevelThickness: .05, bevelSegments: 1 });
+coinG.center(); coinG.scale(.3, .3, .3);
+const coinM = new THREE.MeshLambertMaterial({ color: 0xf0c040, emissive: 0x6a4a00 });
+
+// Power-ups: bow and angel wings
+const glowM = new THREE.MeshBasicMaterial({ color: 0x9fe3ff, transparent: true, opacity: .55 });
+const ringG = new THREE.TorusGeometry(.65, .05, 6, 24);
+const wingShape = new THREE.Shape();
+wingShape.moveTo(0, 0);
+wingShape.quadraticCurveTo(.5, .9, 1.3, .8);
+wingShape.quadraticCurveTo(.9, .4, 1.1, .1);
+wingShape.quadraticCurveTo(.6, 0, .8, -.3);
+wingShape.quadraticCurveTo(.3, -.2, 0, 0);
+const wingG = new THREE.ShapeGeometry(wingShape);
+const wingM = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x667788, side: THREE.DoubleSide });
+function makeWings() {
+  const g = new THREE.Group(), L = new THREE.Mesh(wingG, wingM), R = new THREE.Mesh(wingG, wingM);
+  L.scale.x = -1; g.add(L, R); g.userData = { L, R };
+  return g;
+}
+const bowG = new THREE.TorusGeometry(.35, .04, 5, 16, Math.PI), bowM = lam(0x8a5a2b);
+function makeBow() {
+  const g = new THREE.Group(), b = new THREE.Mesh(bowG, bowM);
+  b.rotation.z = -Math.PI / 2; g.add(b);
+  const s = box(.015, .7, .015, 0xdddddd); g.add(s);
+  return g;
+}
+const arrowG = new THREE.CylinderGeometry(.03, .03, 1.0, 5), tipG = new THREE.ConeGeometry(.08, .22, 5);
+const shaftM = lam(0xc8a060), tipM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+boyWings = makeWings(); boyWings.position.set(0, 1.3, .32); boyWings.scale.setScalar(.9); boyWings.visible = false; body.add(boyWings);
+boyBow = makeBow(); boyBow.position.set(0, -.55, -.12); boyBow.visible = false; armR.add(boyBow);
+function makeArrow() {
+  const g = new THREE.Group(), s = new THREE.Mesh(arrowG, shaftM), t = new THREE.Mesh(tipG, tipM);
+  s.rotation.x = Math.PI / 2; t.rotation.x = -Math.PI / 2; t.position.z = -.55;
+  g.add(s, t);
+  return g;
+}
+function makeObstacle(type) {
+  const g = new THREE.Group();
+  if (type === 'log') {
+    const l = new THREE.Mesh(logG, logM); l.rotation.z = Math.PI / 2; l.position.y = .36; g.add(l);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1.2, .1, .5), mossM); m.position.y = .7; g.add(m);
+  } else if (type === 'branch') {
+    const l = new THREE.Mesh(logG, logM); l.rotation.z = Math.PI / 2; l.scale.set(.8, 1.05, .8); l.position.y = 1.62; g.add(l);
+    for (const x of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(.16, .2, 1.9, 6), postM); p.position.set(x, .95, 0); g.add(p); }
+    for (const x of [-.5, .1, .6]) { const v = box(.06, .5 + Math.random() * .3, .06, 0x2f5a2a); v.position.set(x, 1.2, 0); g.add(v); }
+  } else if (type === 'van') { // tap-tap style van parked on the side
+    const c = VAN_COLORS[Math.floor(Math.random() * VAN_COLORS.length)];
+    const b = box(2.0, 1.7, 4.2, c); b.position.y = 1.3; g.add(b);
+    const w = box(2.03, .55, 2.6, 0x1b2230); w.position.set(0, 1.75, .4); g.add(w);
+    const ws = box(1.8, .6, .06, 0x26324a); ws.position.set(0, 1.75, -2.12); g.add(ws);
+    const st = box(2.04, .18, 4.22, 0xf4f1e6); st.position.y = .95; g.add(st);
+    const rack = box(1.8, .12, 3.6, 0x222222); rack.position.y = 2.24; g.add(rack);
+    for (const x of [-.95, .95]) for (const z of [-1.4, 1.4]) {
+      const wh = new THREE.Mesh(wheelG, darkM); wh.rotation.z = Math.PI / 2; wh.position.set(x, .42, z); g.add(wh);
+    }
+    for (const x of [-.65, .65]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.3, .18, .06), lightM); l.position.set(x, .85, -2.12); g.add(l); }
+  } else if (type === 'barrow') { // wheelbarrow: jump over it
+    const tray = box(1.1, .4, 1.1, 0x7d858c); tray.position.y = .7; g.add(tray);
+    const dirt = box(1.0, .08, 1.0, 0x3a2c1f); dirt.position.y = .92; g.add(dirt);
+    const wh = new THREE.Mesh(new THREE.CylinderGeometry(.25, .25, .14, 10), darkM); wh.rotation.z = Math.PI / 2; wh.position.set(0, .25, -.65); g.add(wh);
+    for (const x of [-.45, .45]) {
+      const h = box(.08, .08, 1.3, 0x6b4a2a); h.position.set(x, .72, .9); g.add(h);
+      const lg = box(.07, .45, .07, 0x444444); lg.position.set(x, .25, .35); g.add(lg);
+    }
+  } else if (type === 'banana') { // slip and fall
+    for (let i = 0; i < 2; i++) {
+      const p = new THREE.Mesh(bananaG, yellowM);
+      p.rotation.x = -Math.PI / 2; p.rotation.z = i * 2.4; p.position.set(i * .3 - .15, .08, i * .2 - .1); g.add(p);
+    }
+  } else if (type === 'nails') { // board full of nails
+    const bd = box(1.1, .08, .7, 0x6b4a2a); bd.position.y = .04; g.add(bd);
+    for (let i = 0; i < 12; i++) {
+      const n = new THREE.Mesh(nailG, nailM); n.position.set(-.45 + (i % 6) * .18, .22, i < 6 ? -.18 : .18); g.add(n);
+    }
+  } else if (type === 'chest') { // treasure chest: touch it and it bursts into coins
+    const b = box(1.1, .6, .75, 0x7a4a1e); b.position.y = .3; g.add(b);
+    const lid = box(1.14, .25, .79, 0x8a5a2b); lid.position.y = .72; g.add(lid);
+    for (const x of [-.4, .4]) { const band = new THREE.Mesh(new THREE.BoxGeometry(.1, .9, .82), coinM); band.position.set(x, .45, 0); g.add(band); }
+    const lock = new THREE.Mesh(new THREE.BoxGeometry(.2, .22, .06), coinM); lock.position.set(0, .55, .41); g.add(lock);
+  } else if (type === 'bow' || type === 'wings') { // floating power-up
+    const inner = type === 'bow' ? makeBow() : makeWings();
+    if (type === 'wings') { inner.scale.setScalar(.45); inner.position.y = -.15; }
+    const p = new THREE.Group(); p.add(inner, new THREE.Mesh(ringG, glowM));
+    p.position.y = 1.2; g.add(p); g.userData.spin = p;
+  } else if (type === 'runner') { // another zonbi running at the boy
+    const z = buildZombie(); z.rotation.y = Math.PI; z.scale.setScalar(.8); g.add(z); g.userData.z = z;
+  } else if (Math.random() < .5) {
+    const r = new THREE.Mesh(rockG, stoneM); r.position.y = .75; r.rotation.set(Math.random(), Math.random(), 0); g.add(r);
+  } else { // tombstone with a cross
+    const t = box(1.1, 1.3, .35, 0x8a8f94); t.position.y = .65; g.add(t);
+    const c1 = box(.14, .9, .14, 0x4a3a2a); c1.position.y = 1.75; g.add(c1);
+    const c2 = box(.6, .14, .14, 0x4a3a2a); c2.position.y = 1.9; g.add(c2);
+  }
+  scene.add(g);
+  return g;
+}
+let obstacles = [];
+function clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles = []; }
+function spawnRow(z) {
+  const lanes = [0, 1, 2].sort(() => rng() - .5);
+  const r = rng();
+  // Near nails (or with a nail in the foot) the row stays easy: one obstacle, never a row that forces a jump
+  const calmNow = calm > 0 || nailT > 0;
+  if (calm > 0) calm--;
+  if (!calmNow && r > .87) { // full row: everyone must jump or slide
+    const type = ['log', 'branch', 'barrow'][Math.floor(rng() * 3)];
+    for (const lane of lanes) addObstacle(type, lane, z, true);
+    lastFull = true;
+    return;
+  }
+  const count = calmNow || r < .3 ? 1 : 2;
+  for (let i = 0; i < count; i++) {
+    const p = rng();
+    let type = p < .2 ? 'block' : p < .34 ? 'log' : p < .46 ? 'barrow' : p < .58 ? 'branch' : p < .7 ? 'runner' : p < .8 ? 'van' : p < .9 ? 'nails' : 'banana';
+    if ((calmNow || lastFull) && (type === 'nails' || type === 'banana')) type = 'block';
+    if (type === 'van' && lanes[i] === 1) type = 'block'; // vans park on the sides
+    if (type === 'nails') { calm = 2; sinceRow -= 8; }
+    addObstacle(type, lanes[i], z);
+  }
+  lastFull = false;
+  // The last lane is always free: put a bonus there
+  const free = lanes[count], q = rng();
+  if (q < .07) addObstacle('bow', free, z);
+  else if (q < .12) addObstacle('wings', free, z);
+  else if (q < .22) addObstacle('chest', free, z);
+  else if (q < .8) coinLine(free, z + 3, 5, wingT > 0 ? 3.6 : 1.0);
+  if (wingT > 0) coinLine(Math.floor(rng() * 3), z - 4, 5, 3.6);
+  // Extra banana or nails, only behind an obstacle so the free lane stays free
+  if (!calmNow && rng() < .3) {
+    const tp = rng() < .5 ? 'banana' : 'nails';
+    addObstacle(tp, lanes[0], z - 6);
+    if (tp === 'nails') { calm = 2; sinceRow -= 8; }
+  }
+}
+function addObstacle(type, lane, z, full) {
+  const mesh = makeObstacle(type);
+  bend(mesh);
+  mesh.position.set(LANES[lane], 0, z);
+  obstacles.push({ type, lane, mesh, done: false, kill: false, full: !!full, len: LEN[type] || 1, vz: type === 'runner' ? 7 : 0 });
+}
+// Real turns: the road ends at a rock wall and goes on to the left or right
+const sideTex = pathT.clone(); sideTex.needsUpdate = true; sideTex.repeat.set(4, 1);
+const sideRoadM = new THREE.MeshLambertMaterial({ map: sideTex });
+const signM = new THREE.MeshLambertMaterial({ color: 0xffd84a, emissive: 0x6a5200 });
+const wallM = lam(0x3d4248);
+function spawnTurn(z) {
+  const dir = rng() < .5 ? -1 : 1, g = new THREE.Group();
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(26, 5, 2.5), wallM); wall.position.set(-dir * 4, 2.5, -5); g.add(wall);
+  for (let i = 0; i < 7; i++) {
+    const r = new THREE.Mesh(rockG, i % 2 ? stoneM : wallM);
+    r.position.set(-dir * 4 + (i - 3) * 3.4, 5 + Math.random() * .6, -5); r.scale.setScalar(1.2 + Math.random()); g.add(r);
+  }
+  for (const zz of [1.5, -1.5]) { // trees closing the other side
+    const t = new THREE.Mesh(coneG, leafM[0]); t.position.set(-dir * 5.5, 1.8, zz); t.scale.setScalar(1.2); g.add(t);
+  }
+  const sr = new THREE.Mesh(new THREE.PlaneGeometry(30, 7.4, 20, 2), sideRoadM);
+  sr.rotation.x = -Math.PI / 2; sr.position.set(dir * 18.7, .012, 0); g.add(sr);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(2.2, .9, .12), signM); board.position.set(0, 3, -3.6); g.add(board);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(.45, .8, 3), new THREE.MeshBasicMaterial({ color: 0x1a1a1a }));
+  tip.rotation.z = -dir * Math.PI / 2; tip.position.set(dir * .45, 3, -3.5); g.add(tip);
+  const shaft = box(.9, .22, .05, 0x1a1a1a); shaft.position.set(-dir * .2, 3, -3.52); g.add(shaft);
+  bend(g);
+  g.position.set(0, 0, z); scene.add(g);
+  for (const s of scenery) if (Math.abs(s.position.z - z) < 4.5 && Math.sign(s.position.x) === dir) s.position.z -= 9;
+  obstacles.push({ type: 'turn', dir, lane: 1, mesh: g, done: false, kill: false, full: false, len: 1, vz: 0, turned: false });
+  calm = Math.max(calm, 1);
+  sinceRow = -10; // some room on the new road after the turn
+}
+function coinLine(lane, z, n, y) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(coinG, coinM);
+    m.position.set(LANES[lane], y, z - i * 2);
+    scene.add(m); coins.push(m);
+  }
+}
+const debrisG = new THREE.BoxGeometry(.18, .18, .18);
+function explode(o) {
+  o.kill = true; o.done = true; o.mesh.visible = false;
+  const p = o.mesh.position, mat = o.type === 'runner' ? sheetM : o.type === 'chest' ? coinM : o.type === 'van' ? metalM : logM;
+  for (let i = 0; i < 12; i++) {
+    const m = new THREE.Mesh(debrisG, mat);
+    m.position.set(p.x, 1, p.z); scene.add(m);
+    debris.push({ m, v: new THREE.Vector3((Math.random() - .5) * 8, 3 + Math.random() * 5, (Math.random() - .5) * 6), t: 0 });
+  }
+  if (o.type === 'chest') for (let i = 0; i < 10; i++) { // coins fly to the boy
+    const m = new THREE.Mesh(coinG, coinM);
+    m.position.set(p.x + (Math.random() - .5), 1 + Math.random(), p.z); scene.add(m);
+    flyCoins.push({ m, from: m.position.clone(), t: -i * .05 });
+  }
+}
+function fire() {
+  if ((state !== 'run' && state !== 'swing') || bowT <= 0 || shots <= 0) return;
+  shots--;
+  const a = makeArrow(); a.position.set(boy.position.x, py + 1.3, -.6);
+  scene.add(a); arrows.push(a);
+  if (shots === 0) bowT = 0;
+}
+const SHOOTABLE = { block: 1, log: 1, barrow: 1, branch: 1, van: 1, runner: 1, chest: 1 };
+
+/* ---------- Game state ---------- */
+const MAX_SPEED = 28;
+let state = 'title', speed = 0, elapsed = 0, dist = 0, sinceRow = 0, nailT = 0;
+let coinsRun = 0, totalCoins = 0, bowT = 0, shots = 0, wingT = 0, graceT = 0, calm = 0, lastFull = false;
+let coins = [], arrows = [], debris = [], flyCoins = [];
+let nextTurnAt = 160, turnAnim = 0, turnDir = 0;
+// Seeded random for the road, so both duel players get the same obstacles
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+let rng = Math.random;
+try { totalCoins = +localStorage.getItem('zonbiPaves') || 0; } catch (e) {}
+let lane = 1, py = 0, vy = 0, sliding = 0, danger = 0, chase = 0, shake = 0, phase = 0, deadT = 0, swingT = 0;
+const camRun = new THREE.Vector3(0, 5.2, 7.8), camTitle = new THREE.Vector3(2.8, 2.1, -6.2);
+const lookRun = new THREE.Vector3(0, 1.0, -7), lookTitle = new THREE.Vector3(.3, 1.6, 1.5);
+const look = new THREE.Vector3();
+
+function resetWorld() {
+  clearObstacles();
+  for (const c of coins) scene.remove(c);
+  for (const a of arrows) scene.remove(a);
+  for (const d of debris) scene.remove(d.m);
+  for (const f of flyCoins) scene.remove(f.m);
+  coins = []; arrows = []; debris = []; flyCoins = [];
+  coinsRun = 0; bowT = 0; shots = 0; wingT = 0; graceT = 0; calm = 0; lastFull = false;
+  nextTurnAt = 160; turnAnim = 0;
+  lane = 1; py = 0; vy = 0; sliding = 0; danger = 0; shake = 0; nailT = 0;
+  speed = 0; elapsed = 0; dist = 0; sinceRow = 0;
+  boy.position.set(0, 0, 0); boy.rotation.set(0, 0, 0); body.scale.set(1, 1, 1); body.rotation.set(0, 0, 0);
+  zom.position.set(1.2, 0, 3.2); zom.rotation.set(0, 0, 0);
+  for (let z = -40; z > -95; z -= 14) spawnRow(z);
+}
+
+function start(seed) {
+  rng = mulberry32(seed ?? (Math.random() * 2 ** 31 | 0));
+  duel.inGame = duel.on; duel.myDist = 0; duel.sendT = 0;
+  $('opp').textContent = duel.on ? 'Adversaire : 0 m' : '';
+  $('overT').classList.remove('win');
+  $('duel').classList.add('hide');
+  resetWorld();
+  state = 'swing'; swingT = 0; chase = 3.5;
+  curveU.value = 0; curveTarget = 0; curveTimer = 3;
+  $('intro').classList.add('hide'); $('over').classList.add('hide'); $('hud').classList.remove('hide');
+  speed = 12;
+}
+
+function stumble() {
+  shake = .5;
+  if (danger > 0 || nailT > 0) return caught();
+  danger = 6; speed *= .8;
+}
+function nail() {
+  shake = .4;
+  if (nailT > 0) return caught();
+  nailT = 10;
+  // Clear rows ahead that would force a jump
+  for (const o of obstacles) if (o.full && o.mesh.position.z < -1) { o.kill = true; o.mesh.visible = false; }
+}
+const MSG = {
+  banana: 'Tu as glissé sur une peau de banane !',
+  jump: 'Impossible de sauter avec un clou dans le pied !',
+  runner: "Un autre zonbi t'a bloqué !",
+  turn: 'Tu as raté le virage !'
+};
+function caught(reason) {
+  state = 'dead'; deadT = 0; shake = .7; nailT = 0; wingT = 0; bowT = 0;
+  $('nail').textContent = ''; $('power').textContent = ''; $('turn').textContent = '';
+  const m = Math.floor(dist), got = coinsRun;
+  totalCoins += got;
+  if (m > best) best = m;
+  try { localStorage.setItem('zonbiBest', best); localStorage.setItem('zonbiPaves', totalCoins); } catch (e) {}
+  const inDuel = duel.inGame;
+  if (inDuel) { duel.myDist = m; send({ k: 'lost', d: m }); }
+  setTimeout(() => {
+    $('overT').textContent = MSG[reason] || "Le zonbi t'a attrapé !";
+    $('score').textContent = `${m} m · ${got} pavé${got > 1 ? 's' : ''} · record ${best} m`;
+    if (inDuel) { // first one to fall loses
+      const won = duel.oppDead && duel.oppDist < m, tie = duel.oppDead && duel.oppDist === m;
+      $('overT').textContent = won ? 'Vous avez gagné !' : tie ? 'Égalité !' : 'Tu as perdu !';
+      $('overT').classList.toggle('win', won);
+      $('score').textContent = (MSG[reason] || "Le zonbi t'a attrapé !") + ` · ${m} m · ${got} pavé${got > 1 ? 's' : ''}`;
+    }
+    $('quitDuel').classList.toggle('hide', !duel.on);
+    $('total').textContent = `Total de pavés : ${totalCoins}`;
+    $('over').classList.remove('hide');
+    $('again').focus();
+  }, 1100);
+}
+
+function input(dir) {
+  if (state !== 'run' && state !== 'swing') return;
+  if (dir === 'left' || dir === 'right') { // swipe toward the arrow near a turn = turn
+    const j = obstacles.find(o => o.type === 'turn' && !o.turned && !o.kill && o.mesh.position.z > -35);
+    if (j && (dir === 'left' ? -1 : 1) === j.dir) { j.turned = true; return; }
+  }
+  if (dir === 'left') lane = Math.max(0, lane - 1);
+  if (dir === 'right') lane = Math.min(2, lane + 1);
+  if (dir === 'up' && py <= 0.01) {
+    if (nailT > 0) return caught('jump');
+    vy = 10; sliding = 0;
+  }
+  if (dir === 'down' && wingT <= 0) { sliding = .75; if (py > 0) vy = -14; }
+}
+
+addEventListener('keydown', e => {
+  const k = { ArrowLeft: 'left', a: 'left', q: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', z: 'up', ' ': 'up', ArrowDown: 'down', s: 'down' }[e.key];
+  if (k) { e.preventDefault(); input(k); }
+  if (e.key === 'f' || e.key === 'F' || (e.key === 'Enter' && state === 'run')) fire();
+  if (e.key === 'Enter' && (state === 'title' || (state === 'dead' && !$('over').classList.contains('hide')))) start();
+});
+let tx = 0, ty = 0, swiped = false;
+addEventListener('touchstart', e => { const t = e.touches[0]; tx = t.clientX; ty = t.clientY; swiped = false; }, { passive: true });
+addEventListener('touchmove', e => {
+  if (swiped) return;
+  const t = e.touches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 28) return;
+  swiped = true;
+  input(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+}, { passive: true });
+addEventListener('touchend', () => { if (!swiped) fire(); }, { passive: true }); // tap = shoot
+addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.target.tagName === 'CANVAS') fire(); });
+$('go').addEventListener('click', () => start());
+$('again').addEventListener('click', () => {
+  if (duel.on) { $('over').classList.add('hide'); iReady(); } else start();
+});
+$('quitDuel').addEventListener('click', quitDuel);
+$('duelBtn').addEventListener('click', () => dView('menu', MENU_MSG));
+
+/* ---------- Duel 1v1: two phones on the same Wi-Fi or hotspot, paired by QR code, no internet needed ---------- */
+const duel = { on: false, inGame: false, pc: null, ch: null, host: false, answered: false, meReady: false, themReady: false,
+  oppDist: 0, oppDead: false, myDist: 0, sendT: 0, stream: null, scanning: false };
+const MENU_MSG = "Les deux téléphones doivent être sur le même Wi-Fi, ou l'un connecté au point d'accès de l'autre. Internet n'est pas nécessaire.";
+const dEl = $('duel');
+function send(o) { try { if (duel.ch && duel.ch.readyState === 'open') duel.ch.send(JSON.stringify(o)); } catch (e) {} }
+
+// Pack a WebRTC description into a short text that fits in a QR code, and back
+const b64e = u8 => btoa(String.fromCharCode(...u8)), b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+function packDesc(desc) {
+  const s = desc.sdp;
+  const u = /a=ice-ufrag:(\S+)/.exec(s)[1], p = /a=ice-pwd:(\S+)/.exec(s)[1];
+  const f = /a=fingerprint:sha-256 (\S+)/i.exec(s)[1], setup = (/a=setup:(\w+)/.exec(s) || [, 'actpass'])[1];
+  const fb = b64e(Uint8Array.from(f.split(':').map(h => parseInt(h, 16))));
+  const c = [];
+  for (const m of s.matchAll(/a=candidate:\S+ \d+ udp \d+ (\S+) (\d+) typ (?:host|srflx)/gi)) if (!c.includes(m[1] + ' ' + m[2])) c.push(m[1] + ' ' + m[2]);
+  return ['ZR1', desc.type === 'offer' ? 'o' : 'a', { actpass: 'a', active: 'c', passive: 'p' }[setup] || 'a', u, p, fb, c.join(',')].join('|');
+}
+function unpackDesc(code) {
+  const [tag, t, st, u, p, fb, cs] = code.trim().split('|');
+  if (tag !== 'ZR1' || !fb) throw new Error('code');
+  const f = [...b64d(fb)].map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(':');
+  const setup = { a: 'actpass', c: 'active', p: 'passive' }[st] || 'actpass';
+  const cands = (cs || '').split(',').filter(Boolean).map((x, i) => {
+    const [ip, port] = x.split(' ');
+    return `a=candidate:${i + 1} 1 udp ${2122260223 - i} ${ip} ${port} typ host generation 0`;
+  });
+  const sdp = ['v=0', 'o=- 4611731400430051336 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=group:BUNDLE 0', 'a=msid-semantic: WMS',
+    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', ...cands,
+    'a=ice-ufrag:' + u, 'a=ice-pwd:' + p, 'a=ice-options:trickle', 'a=fingerprint:sha-256 ' + f,
+    'a=setup:' + setup, 'a=mid:0', 'a=sctp-port:5000', 'a=max-message-size:262144', ''].join('\r\n');
+  return { type: t === 'o' ? 'offer' : 'answer', sdp };
+}
+const timeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('délai dépassé')), ms))]);
+function waitIce(pc) {
+  return new Promise(r => {
+    if (pc.iceGatheringState === 'complete') return r();
+    const t = setTimeout(r, 2500);
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } });
+  });
+}
+function newPC() {
+  if (typeof RTCPeerConnection === 'undefined') throw new Error('webrtc');
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  pc.addEventListener('iceconnectionstatechange', () => {
+    if (pc.iceConnectionState === 'failed') duelDrop('La connexion a échoué. Vérifiez que vous êtes sur le même Wi-Fi.');
+  });
+  return pc;
+}
+function setChannel(ch) {
+  duel.ch = ch;
+  ch.onopen = () => {
+    duel.on = true; stopCam();
+    $('again').textContent = 'Rejouer le duel';
+    dView('ready', 'Vous êtes connectés ! Touchez « Prêt ! » tous les deux pour lancer la course.');
+  };
+  ch.onmessage = e => { try { onMsg(JSON.parse(e.data)); } catch (err) {} };
+  ch.onclose = () => duelDrop('Ton adversaire est parti.');
+}
+
+// Camera + QR
+const scanCv = document.createElement('canvas'), scanCx = scanCv.getContext('2d', { willReadFrequently: true });
+async function getCam() {
+  if (!duel.stream) duel.stream = await timeout(navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }), 8000);
+  return duel.stream;
+}
+function stopCam() {
+  duel.scanning = false;
+  if (duel.stream) { duel.stream.getTracks().forEach(t => t.stop()); duel.stream = null; }
+  $('dCam').classList.add('hide');
+}
+async function startScan() {
+  const v = $('dCam');
+  try { v.srcObject = await getCam(); v.classList.remove('hide'); await v.play(); }
+  catch (e) { $('dMsg').textContent = 'Caméra indisponible : colle le code de ton adversaire à la main, en bas.'; $('dManual').open = true; return; }
+  if (typeof jsQR === 'undefined') { $('dMsg').textContent = 'Lecteur de QR indisponible : colle le code à la main, en bas.'; $('dManual').open = true; return; }
+  duel.scanning = true;
+  const loop = () => {
+    if (!duel.scanning) return;
+    if (v.videoWidth) {
+      const w = 400, h = Math.round(v.videoHeight * w / v.videoWidth);
+      scanCv.width = w; scanCv.height = h; scanCx.drawImage(v, 0, 0, w, h);
+      const r = jsQR(scanCx.getImageData(0, 0, w, h).data, w, h);
+      if (r && r.data.startsWith('ZR1|')) { duel.scanning = false; v.classList.add('hide'); onCode(r.data); return; }
+    }
+    setTimeout(loop, 150);
+  };
+  loop();
+}
+function showCode(code, text) {
+  dView('code', text);
+  $('dOut').value = code;
+  if (typeof qrcode !== 'undefined') {
+    const q = qrcode(0, 'L'); q.addData(code); q.make();
+    const img = new Image(); img.src = q.createDataURL(6, 4); img.alt = 'QR code du duel';
+    $('dQR').appendChild(img);
+  }
+}
+
+// Pairing steps
+async function hostDuel() {
+  duel.host = true; duel.answered = false;
+  dView('wait', 'Préparation du code…');
+  try { await getCam(); } catch (e) {} // camera permission also lets the phone share its local address
+  const pc = duel.pc = newPC();
+  setChannel(pc.createDataChannel('zonbi', { ordered: true }));
+  await pc.setLocalDescription(await pc.createOffer());
+  await waitIce(pc);
+  showCode(packDesc(pc.localDescription), "1. Ton adversaire touche « Rejoindre » et scanne ce code. 2. Ensuite, touche « Scanner son code » et scanne le code qu'il affiche.");
+}
+async function joinDuel() {
+  duel.host = false;
+  dView('scan', 'Scanne le code affiché par ton adversaire.');
+  startScan();
+}
+async function onCode(code) {
+  let d;
+  try { d = unpackDesc(code); } catch (e) { $('dMsg').textContent = "Ce code n'est pas reconnu, réessaie."; return; }
+  try {
+    if (d.type === 'offer' && !duel.host) {
+      dView('wait', 'Préparation de ton code…');
+      const pc = duel.pc = newPC();
+      pc.ondatachannel = e => setChannel(e.channel);
+      await pc.setRemoteDescription(d);
+      await pc.setLocalDescription(await pc.createAnswer());
+      await waitIce(pc);
+      showCode(packDesc(pc.localDescription), 'Montre ce code à ton adversaire pour qu\'il le scanne. La connexion se fait toute seule.');
+    } else if (d.type === 'answer' && duel.host && duel.pc) {
+      duel.answered = true;
+      await duel.pc.setRemoteDescription(d);
+      dView('wait', 'Connexion…');
+    } else $('dMsg').textContent = "Ce n'est pas le bon code : scanne celui de ton adversaire.";
+  } catch (e) { duelErr(e); }
+}
+function duelErr(e) {
+  stopCam();
+  dView('menu', e && e.message === 'webrtc'
+    ? "Le duel ne marche pas dans cet aperçu. Ouvre la version installée du jeu sur ton téléphone."
+    : 'Problème de connexion (' + (e && e.message || 'inconnu') + '). Réessaie.');
+}
+
+// Ready, start, win, lose
+function iReady() {
+  if (!duel.on) return;
+  duel.meReady = true;
+  send({ k: 'ready' });
+  dView('ready', 'En attente de ton adversaire…');
+  maybeStart();
+}
+function maybeStart() {
+  if (duel.host && duel.meReady && duel.themReady) {
+    const seed = Math.random() * 2 ** 31 | 0;
+    send({ k: 'go', seed });
+    countdown(seed);
+  }
+}
+function countdown(seed) {
+  duel.meReady = duel.themReady = false; duel.oppDead = false; duel.oppDist = 0;
+  dEl.classList.add('hide'); $('over').classList.add('hide'); $('intro').classList.add('hide');
+  let n = 3;
+  $('cd').textContent = n; $('cd').classList.remove('hide');
+  const iv = setInterval(() => {
+    n--;
+    if (n > 0) $('cd').textContent = n;
+    else { clearInterval(iv); $('cd').classList.add('hide'); start(seed); }
+  }, 1000);
+}
+function win() {
+  state = 'won';
+  const m = Math.floor(dist), got = coinsRun;
+  totalCoins += got;
+  if (m > best) best = m;
+  try { localStorage.setItem('zonbiBest', best); localStorage.setItem('zonbiPaves', totalCoins); } catch (e) {}
+  $('nail').textContent = ''; $('power').textContent = ''; $('turn').textContent = '';
+  $('overT').textContent = 'Vous avez gagné !'; $('overT').classList.add('win');
+  $('score').textContent = `Ton adversaire est tombé à ${duel.oppDist} m · toi ${m} m · ${got} pavé${got > 1 ? 's' : ''}`;
+  $('total').textContent = `Total de pavés : ${totalCoins}`;
+  $('quitDuel').classList.remove('hide');
+  $('over').classList.remove('hide');
+}
+function onMsg(m) {
+  if (m.k === 'ready') {
+    duel.themReady = true;
+    if (!duel.meReady && !dEl.classList.contains('hide')) $('dMsg').textContent = 'Ton adversaire est prêt ! Touche « Prêt ! ».';
+    maybeStart();
+  } else if (m.k === 'go') countdown(m.seed);
+  else if (m.k === 'd') duel.oppDist = m.d;
+  else if (m.k === 'lost') {
+    duel.oppDead = true; duel.oppDist = m.d;
+    if (state === 'run' || state === 'swing') win();
+    else if (state === 'dead' && duel.inGame && duel.myDist > m.d) { $('overT').textContent = 'Vous avez gagné !'; $('overT').classList.add('win'); }
+    else if (state === 'dead' && duel.inGame && duel.myDist === m.d) $('overT').textContent = 'Égalité !';
+  } else if (m.k === 'bye') duelDrop('Ton adversaire a quitté le duel.');
+}
+function duelDrop(text) {
+  if (!duel.on && !duel.pc) return;
+  const wasOn = duel.on;
+  duel.on = false; duel.inGame = false; duel.ch = null;
+  try { duel.pc && duel.pc.close(); } catch (e) {}
+  duel.pc = null; stopCam();
+  $('again').textContent = 'Rejouer';
+  $('quitDuel').classList.add('hide');
+  if (wasOn) $('opp').textContent = 'Adversaire déconnecté';
+  if (!dEl.classList.contains('hide')) dView('menu', text);
+}
+function quitDuel() {
+  send({ k: 'bye' });
+  duelDrop('');
+  dEl.classList.add('hide'); $('over').classList.add('hide'); $('hud').classList.add('hide'); $('cd').classList.add('hide');
+  $('opp').textContent = '';
+  state = 'title'; resetWorld(); curveU.value = 0;
+  camera.position.copy(camTitle); look.copy(lookTitle);
+  $('intro').classList.remove('hide');
+}
+
+// Duel panel views
+function dView(v, text) {
+  dEl.classList.remove('hide'); $('intro').classList.add('hide');
+  $('dQR').innerHTML = '';
+  if (v !== 'scan') $('dCam').classList.add('hide');
+  $('dManual').classList.toggle('hide', v !== 'code' && v !== 'scan');
+  if (v === 'scan') $('dOut').value = $('dOut').value || '';
+  $('dTitle').textContent = v === 'ready' ? 'Connecté !' : 'Duel 1v1';
+  const B = (act, label, cls = '') => `<button data-act="${act}" class="${cls}">${label}</button>`;
+  $('dBtns').innerHTML = {
+    menu: B('host', 'Créer un duel') + B('join', 'Rejoindre', 'alt') + B('back', 'Retour', 'ghost'),
+    wait: B('quit', 'Annuler', 'ghost'),
+    code: (duel.host && !duel.answered ? B('scan', 'Scanner son code', 'alt') : '') + B('quit', 'Annuler', 'ghost'),
+    scan: B('quit', 'Annuler', 'ghost'),
+    ready: (duel.meReady ? '' : B('ready', 'Prêt !')) + B('quit', 'Quitter le duel', 'ghost')
+  }[v];
+  if (text !== undefined) $('dMsg').textContent = text;
+}
+$('dBtns').addEventListener('click', e => {
+  const act = e.target.closest('button')?.dataset.act;
+  if (act === 'host') hostDuel().catch(duelErr);
+  else if (act === 'join') joinDuel().catch(duelErr);
+  else if (act === 'scan') { dView('scan', 'Scanne le code affiché par ton adversaire.'); startScan(); }
+  else if (act === 'ready') iReady();
+  else if (act === 'quit') quitDuel();
+  else if (act === 'back') { dEl.classList.add('hide'); $('intro').classList.remove('hide'); }
+});
+$('dPaste').addEventListener('click', () => { const c = $('dIn').value.trim(); if (c) { $('dIn').value = ''; duel.scanning = false; onCode(c); } });
+
+/* ---------- Loop ---------- */
+const clock = new THREE.Clock();
+resetWorld();
+bend(scene);
+bend(makeArrow()); bend(new THREE.Mesh(debrisG, logM)); bend(new THREE.Mesh(debrisG, metalM));
+camera.position.copy(camTitle); look.copy(lookTitle); camera.lookAt(look);
+
+function moveWorld(dz) {
+  for (const s of scenery) {
+    s.position.z += dz;
+    if (s.position.z > 14) { s.position.z -= 160; placeSide(s, s.userData.minX, s.userData.rangeX); }
+  }
+  for (let i = 0; i < flyCount; i++) {
+    flyPos[i * 3 + 2] += dz;
+    if (flyPos[i * 3 + 2] > 10) flyPos[i * 3 + 2] -= 100;
+  }
+  pathT.offset.y += dz / 6; grassT.offset.y += dz / 6;
+}
+
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
+  const running = state === 'run' || state === 'swing';
+
+  for (let i = 0; i < flyCount; i++) flyPos[i * 3 + 1] += Math.sin(t * 2 + i) * .004;
+  flyGeo.attributes.position.needsUpdate = true;
+
+  if (running) {
+    elapsed += dt;
+    nailT = Math.max(0, nailT - dt);
+    const target = Math.min(MAX_SPEED, 12 + elapsed * .2) * (nailT > 0 ? .7 : 1);
+    speed += (target - speed) * Math.min(1, dt * 1.5);
+    const dz = speed * dt;
+    dist += dz; sinceRow += dz;
+    moveWorld(dz);
+
+    const gap = Math.max(11, speed * .95);
+    if (sinceRow >= gap) {
+      sinceRow = 0;
+      if (dist >= nextTurnAt) { nextTurnAt = dist + 260 + rng() * 200; spawnTurn(-95); }
+      else spawnRow(-95);
+    }
+
+    // Boy movement
+    boy.position.x += (LANES[lane] - boy.position.x) * Math.min(1, dt * 14);
+    if (wingT > 0) { // flying like an angel
+      wingT = Math.max(0, wingT - dt);
+      py += (3.6 - py) * Math.min(1, dt * 3); vy = 0; sliding = 0;
+      if (wingT === 0) graceT = 1.5;
+    } else if (py > 0 || vy > 0) { vy -= 30 * dt; py = Math.max(0, py + vy * dt); if (py === 0) vy = 0; }
+    graceT = Math.max(0, graceT - dt);
+    if (bowT > 0) { bowT = Math.max(0, bowT - dt); if (bowT === 0) shots = 0; }
+    const flying = wingT > 0 || py > 2.5;
+    boy.position.y = py;
+    if (sliding > 0) sliding -= dt;
+    danger = Math.max(0, danger - dt);
+    chase = Math.max(0, chase - dt);
+
+    // Collisions
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const o = obstacles[i], z = o.mesh.position.z += dz + o.vz * dt, half = o.len / 2 + .3;
+      if (o.vz) { const r = o.mesh.userData.z; r.position.y = .15 + Math.sin(t * 10 + i) * .1; r.rotation.z = Math.sin(t * 10 + i) * .08; }
+      if (o.mesh.userData.spin) o.mesh.userData.spin.rotation.y += dt * 3;
+      if (o.type === 'turn') {
+        if (!o.turned && wingT > 0 && z > -12) o.turned = true; // with wings he turns by himself
+        if (o.turned && z > -1.5) { o.kill = true; turnAnim = 1; turnDir = o.dir; }
+        else if (!o.turned && z > .6) { caught('turn'); break; }
+      } else if (!o.done && !o.kill && z > -half && z < half && Math.abs(boy.position.x - LANES[o.lane]) < 1.0) {
+        const tp = o.type;
+        let res = '';
+        if (tp === 'bow' || tp === 'wings') res = tp;
+        else if (flying || graceT > 0) res = '';
+        else if (tp === 'chest') res = 'chest';
+        else if (tp === 'block' || tp === 'van') res = 'caught';
+        else if (tp === 'runner' && py < 1.1) res = 'runner';
+        else if ((tp === 'log' && py < .62) || (tp === 'barrow' && py < .95) || (tp === 'branch' && sliding <= 0)) res = 'stumble';
+        else if (tp === 'banana' && py < .15) res = 'banana';
+        else if (tp === 'nails' && py < .15) res = 'nail';
+        if (res) {
+          o.done = true;
+          if (res === 'bow') { o.kill = true; bowT = 10; shots = 5; }
+          else if (res === 'wings') { o.kill = true; wingT = 10 + 10 * Math.random() ** 3; /* 10 to 20 s, near 20 is rare */ }
+          else if (res === 'chest') explode(o);
+          else if (res === 'stumble') stumble();
+          else if (res === 'nail') nail();
+          else caught(res);
+          if (state === 'dead') break;
+        }
+      }
+      if (o.kill || z > 14) { scene.remove(o.mesh); obstacles.splice(i, 1); }
+    }
+
+    // Coins
+    for (let i = coins.length - 1; i >= 0; i--) {
+      const c = coins[i];
+      c.position.z += dz; c.rotation.y += dt * 4;
+      const got = Math.abs(c.position.z) < .8 && Math.abs(c.position.x - boy.position.x) < .9 && Math.abs(c.position.y - (py + 1)) < 1.3;
+      if (got) coinsRun++;
+      if (got || c.position.z > 12) { scene.remove(c); coins.splice(i, 1); }
+    }
+    // Coins flying out of a chest to the boy
+    for (let i = flyCoins.length - 1; i >= 0; i--) {
+      const f = flyCoins[i];
+      f.t += dt * 1.8; f.from.z += dz;
+      const k = Math.max(0, Math.min(1, f.t));
+      f.m.position.set(f.from.x + (boy.position.x - f.from.x) * k, f.from.y + (py + 1.2 - f.from.y) * k + Math.sin(k * Math.PI) * 2, f.from.z * (1 - k));
+      f.m.rotation.y += dt * 8;
+      if (f.t >= 1) { coinsRun++; scene.remove(f.m); flyCoins.splice(i, 1); }
+    }
+    // Arrows
+    for (let i = arrows.length - 1; i >= 0; i--) {
+      const a = arrows[i];
+      a.position.z -= 70 * dt;
+      let hit = false;
+      for (const o of obstacles) {
+        if (o.kill || !SHOOTABLE[o.type] || Math.abs(a.position.x - LANES[o.lane]) > 1) continue;
+        const oz = o.mesh.position.z;
+        if (a.position.z < oz + o.len / 2 + .5 && a.position.z > oz - o.len / 2 - 1.5) { explode(o); hit = true; break; }
+      }
+      if (hit || a.position.z < -100) { scene.remove(a); arrows.splice(i, 1); }
+    }
+    const pw = [];
+    if (bowT > 0) pw.push(`Arc : ${shots} flèche${shots > 1 ? 's' : ''} · ${Math.ceil(bowT)} s (touche l'écran pour tirer)`);
+    if (wingT > 0) pw.push(`Ailes : ${Math.ceil(wingT)} s`);
+    $('power').textContent = pw.join(' · ');
+    const j = obstacles.find(o => o.type === 'turn' && !o.kill);
+    $('turn').textContent = state !== 'dead' && j && !j.turned && j.mesh.position.z > -35 ? (j.dir < 0 ? '← Tourne !' : 'Tourne ! →') : '';
+    $('coins').textContent = coinsRun + ' pavé' + (coinsRun > 1 ? 's' : '');
+    if (duel.inGame) { // share my distance with the other phone
+      duel.sendT -= dt;
+      if (duel.sendT <= 0) { duel.sendT = .25; send({ k: 'd', d: Math.floor(dist) }); }
+      $('opp').textContent = `Adversaire : ${duel.oppDist} m`;
+    }
+    $('dist').textContent = Math.floor(dist) + ' m';
+    $('best').textContent = best ? 'Record ' + best + ' m' : '';
+    $('nail').textContent = nailT > 0 ? `Clou dans le pied ! Ne saute pas… ${Math.ceil(nailT)} s` : '';
+  }
+
+  // Debris from explosions
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const d = debris[i];
+    d.t += dt; d.v.y -= 20 * dt;
+    d.m.position.addScaledVector(d.v, dt);
+    if (running) d.m.position.z += speed * dt;
+    d.m.rotation.x += dt * 6;
+    if (d.t > 1.2) { scene.remove(d.m); debris.splice(i, 1); }
+  }
+
+  // Wings and bow on the boy
+  boyWings.visible = wingT > 0;
+  boyBow.visible = bowT > 0;
+  if (wingT > 0) {
+    const f = Math.sin(t * 12) * .6;
+    boyWings.userData.L.rotation.y = f; boyWings.userData.R.rotation.y = -f;
+  }
+
+  // Boy animation
+  if (state === 'title') {
+    phase += dt * 3;
+    legL.rotation.x = Math.sin(phase) * .35; legR.rotation.x = -Math.sin(phase) * .35;
+    armL.rotation.x = -.9 + Math.sin(t * 2) * .05; armR.rotation.x = Math.sin(phase) * .2;
+    head.rotation.y = hair.rotation.y = Math.sin(t * .8) * .6;
+  } else if (running) {
+    phase += dt * speed * .75;
+    const sw = py > 0 ? .3 : 1;
+    legL.rotation.x = Math.sin(phase) * 1.0 * sw - (py > 0 ? .8 : 0);
+    legR.rotation.x = -Math.sin(phase) * 1.0 * sw - (py > 0 ? .3 : 0);
+    armL.rotation.x = -Math.sin(phase) * 1.1; armR.rotation.x = Math.sin(phase) * 1.1;
+    head.rotation.y = hair.rotation.y = 0;
+    if (nailT > 0) { legR.rotation.x = Math.sin(phase) * .25; body.rotation.z = Math.sin(phase) * .12; } else body.rotation.z = 0;
+    const sl = sliding > 0;
+    body.scale.y += ((sl ? .5 : 1) - body.scale.y) * Math.min(1, dt * 18);
+    body.rotation.x += ((sl ? .5 : 0) - body.rotation.x) * Math.min(1, dt * 18);
+    boy.position.y += Math.abs(Math.sin(phase)) * (py > 0 || sl ? 0 : .08);
+  } else if (state === 'dead') {
+    deadT += dt;
+    body.rotation.x = Math.min(1.4, deadT * 4);
+    boy.position.y = Math.max(0, boy.position.y - dt * 4);
+  }
+  lamp.position.set(boy.position.x, 2.4, boy.position.z - 1);
+
+  // Zombie
+  const close = (danger > 0 || chase > 0 || nailT > 0) && wingT <= 0;
+  let zx = boy.position.x + (boy.position.x <= 0 ? 1.6 : -1.6), zz = close ? 3.4 : 11;
+  if (state === 'title') { zx = 1.2; zz = 3.2; }
+  if (state === 'dead') { zx = boy.position.x; zz = .9; }
+  zom.position.x += (zx - zom.position.x) * Math.min(1, dt * 5);
+  zom.position.z += (zz - zom.position.z) * Math.min(1, dt * (state === 'dead' ? 6 : 2));
+  zom.position.y = .15 + Math.sin(t * (running ? 9 : 3)) * .1;
+  zom.rotation.z = Math.sin(t * (running ? 9 : 2)) * .06;
+  zArms.forEach((a, i) => a.rotation.x = -Math.PI / 2 + .15 + Math.sin(t * 7 + i * 3) * .12);
+  sheet.scale.x = sheet.scale.z = 1 + Math.sin(t * 10) * .04;
+
+  // Camera
+  if (state === 'swing') {
+    swingT = Math.min(1, swingT + dt / 1.2);
+    const k = swingT * swingT * (3 - 2 * swingT);
+    camera.position.lerpVectors(camTitle, camRun, k);
+    look.lerpVectors(lookTitle, lookRun, k);
+    if (swingT >= 1) state = 'run';
+  } else if (state !== 'title') {
+    camera.position.set(boy.position.x * .55, camRun.y + py * .3, camRun.z);
+    look.set(boy.position.x * .7, lookRun.y + py * .6, lookRun.z);
+  }
+  if (shake > 0) {
+    shake = Math.max(0, shake - dt);
+    camera.position.x += (Math.random() - .5) * shake;
+    camera.position.y += (Math.random() - .5) * shake;
+  }
+  camera.lookAt(look);
+
+  // Road curves: pick a new bend every few seconds, sometimes a straight line
+  if (running) {
+    curveTimer -= dt;
+    if (curveTimer <= 0) {
+      curveTimer = 4 + Math.random() * 5;
+      curveTarget = Math.random() < .25 ? 0 : (Math.random() < .5 ? -1 : 1) * (.0015 + Math.random() * .0025);
+    }
+  } else if (state === 'title') curveTarget = 0;
+  if (obstacles.some(o => o.type === 'turn')) curveTarget = 0; // straight road up to a turn
+  curveU.value += (curveTarget - curveU.value) * Math.min(1, dt * .6);
+  camera.rotation.z -= curveU.value * 15; // lean into the bend
+  if (turnAnim > 0) { // swing the view round after a turn
+    turnAnim = Math.max(0, turnAnim - dt / .45);
+    camera.rotateY(turnDir * Math.PI / 2 * .8 * turnAnim * turnAnim);
+  }
+  $('vig').style.opacity = state === 'dead' ? 1 : danger > 0 || nailT > 0 ? .7 : 0;
+
+  renderer.render(scene, camera);
+}
+tick();
+
+// Keep the record across page updates
+const hot = window.claude?.hot;
+hot?.snapshot(() => ({ best }));
+hot?.ready?.(d => { if (d?.best > best) best = d.best; });
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 // Keeps the game and its libraries on the phone so it plays without internet
-const CACHE = 'zonbi-v1';
-const FILES = ['./', './index.html', './manifest.json', './icon.svg',
+const CACHE = 'zonbi-v2';
+const FILES = ['./', './index.html', './manifest.json', './icon.svg', './cine-intro.js', './cine-death.js', './cine-record.js',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js',
   'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js'];

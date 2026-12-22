@@ -49,6 +49,12 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #dManual textarea{width:100%;font:16px monospace;border-radius:8px;border:0;padding:8px;margin:4px 0 8px}
 #cd{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:400 min(40vw,220px)/1 Creepster,cursive;color:#ffd84a;text-shadow:0 0 30px rgba(255,200,60,.6),0 6px 0 #000;pointer-events:none}
 #cd.hide{display:none}
+#cine{position:fixed;inset:0;z-index:40;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .35s}
+#cine.hide{display:none}
+#cine.fade{opacity:0}
+#cineV{width:100%;height:100%;object-fit:contain}
+#cineCap{position:absolute;top:14%;left:0;right:0;text-align:center;font:400 clamp(44px,12vw,78px)/1.05 Creepster,cursive;color:#ffd84a;text-shadow:0 0 24px rgba(255,200,60,.6),0 5px 0 #000;pointer-events:none}
+#cineSkip{position:absolute;right:16px;bottom:max(18px,env(safe-area-inset-bottom));font-size:16px;padding:8px 20px;min-height:44px;background:rgba(0,0,0,.4)}
 #total{font-size:16px;color:#ffd84a}
 #power{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 76px);left:12px;right:12px;text-align:center;font-weight:800;font-size:16px;color:#9fe3ff;text-shadow:0 2px 6px #000;pointer-events:none}
 #turn{position:fixed;top:34%;left:0;right:0;text-align:center;font:400 clamp(40px,10vw,64px)/1 Creepster,cursive;color:#ffd84a;text-shadow:0 0 18px rgba(255,200,60,.6),0 4px 0 #000;pointer-events:none}
@@ -101,6 +107,11 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
   </details>
 </div>
 <div id="cd" class="hide"></div>
+<div id="cine" class="hide">
+  <video id="cineV" playsinline muted preload="auto"></video>
+  <div id="cineCap"></div>
+  <button id="cineSkip" class="ghost">Passer ›</button>
+</div>
 
 <script>
 // Install as an app and work offline, when served from a real website (not inside Claude)
@@ -590,6 +601,7 @@ const MSG = {
   turn: 'Tu as raté le virage !'
 };
 function caught(reason) {
+  const prevBest = best;
   state = 'dead'; deadT = 0; shake = .7; nailT = 0; wingT = 0; bowT = 0;
   $('nail').textContent = ''; $('power').textContent = ''; $('turn').textContent = '';
   const m = Math.floor(dist), got = coinsRun;
@@ -598,7 +610,9 @@ function caught(reason) {
   try { localStorage.setItem('zonbiBest', best); localStorage.setItem('zonbiPaves', totalCoins); } catch (e) {}
   const inDuel = duel.inGame;
   if (inDuel) { duel.myDist = m; send({ k: 'lost', d: m }); }
-  setTimeout(() => {
+  const newRecord = m > prevBest && prevBest > 0;
+  setTimeout(() => playCine(newRecord ? 'record' : 'death', newRecord ? `Nouveau record !<br>${m} m` : '').then(() => {
+    if (state !== 'dead') return; // a duel restart already moved on
     $('overT').textContent = MSG[reason] || "Le zonbi t'a attrapé !";
     $('score').textContent = `${m} m · ${got} pavé${got > 1 ? 's' : ''} · record ${best} m`;
     if (inDuel) { // first one to fall loses
@@ -608,11 +622,51 @@ function caught(reason) {
       $('score').textContent = (MSG[reason] || "Le zonbi t'a attrapé !") + ` · ${m} m · ${got} pavé${got > 1 ? 's' : ''}`;
     }
     $('quitDuel').classList.toggle('hide', !duel.on); $('menuBtn').classList.toggle('hide', duel.on);
+    if (newRecord) $('score').textContent = 'Nouveau record ! ' + $('score').textContent;
     $('total').textContent = `Total de pavés : ${totalCoins}`;
     $('over').classList.remove('hide');
     $('again').focus();
-  }, 1100);
+  }), 700);
 }
+
+/* ---------- Cinematics (made in Blender), each in its own small file ---------- */
+const cineWait = {};
+function loadCine(name) {
+  if (window.ZCINE && ZCINE[name]) return Promise.resolve(ZCINE[name]);
+  return cineWait[name] || (cineWait[name] = new Promise(res => {
+    const sc = document.createElement('script');
+    sc.src = 'cine-' + name + '.js';
+    sc.onload = () => res(window.ZCINE && ZCINE[name]);
+    sc.onerror = () => res(null);
+    document.head.appendChild(sc);
+  }));
+}
+addEventListener('load', () => ['intro', 'death', 'record'].reduce((p, n) => p.then(() => loadCine(n)), Promise.resolve()));
+let cineDone = null;
+function playCine(name, caption = '') {
+  const box = $('cine'), v = $('cineV');
+  return new Promise(resolve => {
+    let over = false;
+    const finish = () => {
+      if (over) return; over = true; cineDone = null;
+      box.classList.add('fade');
+      setTimeout(() => { v.pause(); v.removeAttribute('src'); v.load(); box.classList.add('hide'); box.classList.remove('fade'); resolve(); }, 350);
+    };
+    cineDone = finish;
+    const giveUp = setTimeout(finish, 2500); // never keep the player waiting if the video is not there
+    Promise.race([loadCine(name), new Promise(r => setTimeout(() => r(null), 2000))]).then(src => {
+      if (over) return;
+      if (!src) return finish();
+      $('cineCap').innerHTML = caption;
+      box.classList.remove('hide', 'fade');
+      v.onended = finish; v.onerror = finish;
+      v.oncanplay = () => clearTimeout(giveUp);
+      v.src = src;
+      v.play().catch(finish);
+    });
+  });
+}
+$('cineSkip').addEventListener('click', e => { e.stopPropagation(); cineDone && cineDone(); });
 
 function input(dir) {
   if (state !== 'run' && state !== 'swing') return;
@@ -646,7 +700,13 @@ addEventListener('touchmove', e => {
 }, { passive: true });
 addEventListener('touchend', () => { if (!swiped) fire(); }, { passive: true }); // tap = shoot
 addEventListener('pointerup', e => { if (e.pointerType === 'mouse' && e.target.tagName === 'CANVAS') fire(); });
-$('go').addEventListener('click', () => start());
+let introSeen = false;
+$('go').addEventListener('click', () => {
+  if (introSeen) return start();
+  introSeen = true; // the opening scene plays once per visit
+  $('intro').classList.add('hide');
+  playCine('intro').then(() => start());
+});
 $('mapPrev').addEventListener('click', () => { mapIdx = (mapIdx + MAPS.length - 1) % MAPS.length; applyMap(mapIdx); });
 $('mapNext').addEventListener('click', () => { mapIdx = (mapIdx + 1) % MAPS.length; applyMap(mapIdx); });
 $('menuBtn').addEventListener('click', () => goTitle());

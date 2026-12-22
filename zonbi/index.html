@@ -518,7 +518,17 @@ function fire() {
 const SHOOTABLE = { block: 1, log: 1, barrow: 1, branch: 1, van: 1, runner: 1, chest: 1 };
 
 /* ---------- Game state ---------- */
-const MAX_SPEED = 40;
+const MAX_SPEED = 71;
+// Speed by time of run (seconds, speed), straight lines between the points
+const SPEED_PTS = [[0, 12], [60, 31], [120, 51], [240, 61], [300, 71]];
+function speedAt(t) {
+  for (let i = 1; i < SPEED_PTS.length; i++) {
+    const [t1, v1] = SPEED_PTS[i], [t0, v0] = SPEED_PTS[i - 1];
+    if (t <= t1) return v0 + (v1 - v0) * (t - t0) / (t1 - t0);
+  }
+  return MAX_SPEED;
+}
+const turnWin = () => Math.max(35, speed * 1.3); // how far ahead a turn can be taken: more room when fast
 let state = 'title', speed = 0, elapsed = 0, dist = 0, sinceRow = 0, nailT = 0;
 let coinsRun = 0, totalCoins = 0, bowT = 0, shots = 0, wingT = 0, graceT = 0, calm = 0, lastFull = false;
 let coins = [], arrows = [], debris = [], flyCoins = [];
@@ -615,7 +625,7 @@ function caught(reason) {
 function input(dir) {
   if (state !== 'run' && state !== 'swing') return;
   if (dir === 'left' || dir === 'right') { // swipe toward the arrow near a turn = turn
-    const j = obstacles.find(o => o.type === 'turn' && !o.turned && !o.kill && o.mesh.position.z > -35);
+    const j = obstacles.find(o => o.type === 'turn' && !o.turned && !o.kill && o.mesh.position.z > -turnWin());
     if (j && (dir === 'left' ? -1 : 1) === j.dir) { j.turned = true; return; }
   }
   if (dir === 'left') lane = Math.max(0, lane - 1);
@@ -925,8 +935,7 @@ function tick() {
   if (running) {
     elapsed += dt;
     nailT = Math.max(0, nailT - dt);
-    // fast at first, then keeps creeping up: ~24 at 1 min, ~31 at 2 min, ~37 at 4 min, 40 max
-    const target = Math.min(MAX_SPEED, 12 + 16 * (1 - Math.exp(-elapsed / 60)) + elapsed * .04) * (nailT > 0 ? .7 : 1);
+    const target = speedAt(elapsed) * (nailT > 0 ? .7 : 1);
     speed += (target - speed) * Math.min(1, dt * 1.5);
     const dz = speed * dt;
     dist += dz; sinceRow += dz;
@@ -956,14 +965,14 @@ function tick() {
 
     // Collisions
     for (let i = obstacles.length - 1; i >= 0; i--) {
-      const o = obstacles[i], z = o.mesh.position.z += dz + o.vz * dt, half = o.len / 2 + .3;
+      const o = obstacles[i], step = dz + o.vz * dt, z = o.mesh.position.z += step, half = o.len / 2 + .3;
       if (o.vz) { const r = o.mesh.userData.z; r.position.y = .15 + Math.sin(t * 10 + i) * .1; r.rotation.z = Math.sin(t * 10 + i) * .08; }
       if (o.mesh.userData.spin) o.mesh.userData.spin.rotation.y += dt * 3;
       if (o.type === 'turn') {
         if (!o.turned && wingT > 0 && z > -12) o.turned = true; // with wings he turns by himself
         if (o.turned && z > -.3) { o.kill = true; turnAnim = 1; turnDir = o.dir; turnP0 = preP; preP = 0; }
         else if (!o.turned && z > .6) { caught('turn'); break; }
-      } else if (!o.done && !o.kill && z > -half && z < half && Math.abs(boy.position.x - LANES[o.lane]) < 1.0) {
+      } else if (!o.done && !o.kill && z > -half && z - step < half && Math.abs(boy.position.x - LANES[o.lane]) < 1.0) {
         const tp = o.type;
         let res = '';
         if (tp === 'bow' || tp === 'wings') res = tp;
@@ -992,7 +1001,7 @@ function tick() {
     for (let i = coins.length - 1; i >= 0; i--) {
       const c = coins[i];
       c.position.z += dz; c.rotation.y += dt * 4;
-      const got = Math.abs(c.position.z) < .8 && Math.abs(c.position.x - boy.position.x) < .9 && Math.abs(c.position.y - (py + 1)) < 1.3;
+      const got = c.position.z > -.8 && c.position.z - dz < .8 && Math.abs(c.position.x - boy.position.x) < .9 && Math.abs(c.position.y - (py + 1)) < 1.3;
       if (got) coinsRun++;
       if (got || c.position.z > 12) { scene.remove(c); coins.splice(i, 1); }
     }
@@ -1022,7 +1031,7 @@ function tick() {
     if (wingT > 0) pw.push(`Ailes : ${Math.ceil(wingT)} s`);
     $('power').textContent = pw.join(' · ');
     const j = obstacles.find(o => o.type === 'turn' && !o.kill);
-    $('turn').textContent = state !== 'dead' && j && !j.turned && j.mesh.position.z > -35 ? (j.dir < 0 ? '← Tourne !' : 'Tourne ! →') : '';
+    $('turn').textContent = state !== 'dead' && j && !j.turned && j.mesh.position.z > -turnWin() ? (j.dir < 0 ? '← Tourne !' : 'Tourne ! →') : '';
     $('coins').textContent = coinsRun + ' pavé' + (coinsRun > 1 ? 's' : '');
     if (duel.inGame) { // share my distance with the other phone
       duel.sendT -= dt;
@@ -1104,7 +1113,7 @@ function tick() {
   let turnA = 0;
   const tj = state !== 'dead' && obstacles.find(o => o.type === 'turn' && o.turned && !o.kill);
   if (tj) {
-    const want = .5 * Math.min(1, Math.max(0, (tj.mesh.position.z + 14) / 13.7));
+    const S = Math.max(14, speed * .9), want = .5 * Math.min(1, Math.max(0, (tj.mesh.position.z + S) / (S - .3)));
     preP += (want - preP) * Math.min(1, dt * 8);
     turnA = -tj.dir * Math.PI / 2 * ease(preP);
   } else if (turnAnim > 0) {

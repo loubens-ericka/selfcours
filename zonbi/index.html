@@ -130,7 +130,10 @@ let best = 0;
 try { best = +localStorage.getItem('zonbiBest') || 0; } catch (e) {}
 
 /* ---------- Scene ---------- */
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// Cartoon shading: every lit material gets three clean tones of light
+const TOON = (() => { const t = new THREE.DataTexture(new Uint8Array([70, 70, 70, 165, 165, 165, 255, 255, 255]), 3, 1, THREE.RGBFormat); t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; })();
+THREE.MeshLambertMaterial = class extends THREE.MeshToonMaterial { constructor(p) { super(p); this.gradientMap = TOON; } };
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 document.body.prepend(renderer.domElement);
@@ -143,14 +146,17 @@ scene.fog = new THREE.Fog(SKY, 16, 80);
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 250);
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
+  if (composer) composer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 });
 
-scene.add(new THREE.HemisphereLight(0x7088c8, 0x0c1410, 0.8));
-const moonLight = new THREE.DirectionalLight(0xaac4ff, 0.7);
+scene.add(new THREE.HemisphereLight(0x6a84d0, 0x0c1410, 0.62));
+const moonLight = new THREE.DirectionalLight(0xb4ccff, 0.75);
 moonLight.position.set(-10, 20, -10);
 scene.add(moonLight);
+const backLight = new THREE.DirectionalLight(0x8a7cff, 0.38); // lights the side the camera sees
+backLight.position.set(6, 9, 14); scene.add(backLight);
 const lamp = new THREE.PointLight(0xffc77a, 1.0, 12, 2);
 scene.add(lamp);
 
@@ -178,6 +184,61 @@ function bend(obj) {
 }
 let curveTarget = 0, curveTimer = 3;
 
+// Glow on bright things (moon, eyes, lamps, coins) and a colour grade with a vignette
+let composer = null, bloom = null;
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, uVig: { value: .9 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; varying vec2 vUv;
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(.299, .587, .114));
+      c = mix(vec3(l), c, 1.18);
+      c *= mix(vec3(.9, .97, 1.14), vec3(1.07, 1.0, .9), smoothstep(.05, .6, l));
+      c = (c - .5) * 1.06 + .52;
+      vec2 d = vUv - .5; c *= 1. - uVig * dot(d, d);
+      gl_FragColor = vec4(c, 1.);
+    }`
+};
+function setupGlow() {
+  if (!THREE.EffectComposer || !THREE.UnrealBloomPass || perf.slow) return;
+  composer = new THREE.EffectComposer(renderer);
+  composer.addPass(new THREE.RenderPass(scene, camera));
+  bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .9, .5, .93);
+  composer.addPass(bloom);
+  composer.addPass(new THREE.ShaderPass(GradeShader));
+}
+// the glow files load in the background, the game never waits for them
+['shaders/CopyShader.js', 'shaders/LuminosityHighPassShader.js', 'postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/ShaderPass.js', 'postprocessing/UnrealBloomPass.js']
+  .reduce((p, f) => p.then(ok => ok && new Promise(res => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/' + f; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); })), Promise.resolve(true))
+  .then(ok => ok && setupGlow());
+// Watch the frame rate for the first seconds of a run and lighten the work on slow phones
+const perf = { n: 0, sum: 0, done: false, slow: false };
+function checkPerf(dt) {
+  if (perf.done) return;
+  perf.n++; perf.sum += dt;
+  if (perf.n < 150) return;
+  perf.done = true;
+  const fps = perf.n / perf.sum;
+  if (fps < 40) { perf.slow = true; composer = null; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25)); renderer.setSize(innerWidth, innerHeight); }
+  else if (fps < 50) renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)), renderer.setSize(innerWidth, innerHeight), composer && composer.setSize(innerWidth, innerHeight);
+}
+
+// Sky dome: dark at the top, lighter at the horizon, a glow around the moon
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(230, 24, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { uTop: { value: new THREE.Color(0x02040c) }, uHor: { value: new THREE.Color(0x24345e) }, uMoon: { value: new THREE.Vector3(-35, 40, -170).normalize() } },
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 uTop, uHor, uMoon; varying vec3 vDir;
+    void main(){
+      float h = clamp(vDir.y, 0., 1.);
+      vec3 c = mix(uHor, uTop, pow(h, .55));
+      c += vec3(.25, .3, .45) * pow(max(dot(vDir, uMoon), 0.), 18.) * .6;
+      gl_FragColor = vec4(c, 1.);
+    }`
+}));
+skyDome.renderOrder = -1; scene.add(skyDome);
+
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -186,7 +247,7 @@ function canvasTex(w, h, draw) {
 }
 
 // Moon, halo, stars
-const moon = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 16), new THREE.MeshBasicMaterial({ color: 0xf4f1d8, fog: false }));
+const moon = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfffbe6, fog: false }));
 moon.position.set(-35, 40, -170);
 scene.add(moon);
 const halo = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -222,7 +283,7 @@ const grass = new THREE.Mesh(new THREE.PlaneGeometry(120, 240, 12, 80), new THRE
 grass.rotation.x = -Math.PI / 2; grass.position.z = -100; scene.add(grass);
 
 const pathT = noiseTex('#4a3a2a', ['#5a4732', '#3a2c1f', '#6b5a44', '#2e241a'], 1800, 4);
-pathT.wrapS = pathT.wrapT = THREE.RepeatWrapping; pathT.repeat.set(2, 40);
+pathT.wrapS = pathT.wrapT = THREE.RepeatWrapping; pathT.repeat.set(1, 40);
 const path = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 240, 2, 80), new THREE.MeshLambertMaterial({ map: pathT }));
 path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, -100); scene.add(path);
 
@@ -250,53 +311,130 @@ for (let i = 0; i < flyCount; i++) {
   flyPos[i * 3 + 1] = .5 + Math.random() * 3;
   flyPos[i * 3 + 2] = 10 - Math.random() * 90;
 }
+// Low mist drifting over the ground
+const mistM = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: .22, color: 0x8fa4d8, map: canvasTex(128, 64, g => {
+  for (let i = 0; i < 26; i++) { const x = 14 + Math.random() * 100, y = 18 + Math.random() * 28, r = 10 + Math.random() * 20, gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 64); } }) });
+const mistG = new THREE.PlaneGeometry(14, 5); mistG.rotateX(-Math.PI / 2);
+const mist = [];
+for (let i = 0; i < 16; i++) { const m = new THREE.Mesh(mistG, mistM); m.position.set((Math.random() - .5) * 22, .25 + Math.random() * .5, 10 - i * 7); m.rotation.y = Math.random() < .5 ? 0 : Math.PI; scene.add(m); mist.push(m); }
 const flyGeo = new THREE.BufferGeometry();
 flyGeo.setAttribute('position', new THREE.BufferAttribute(flyPos, 3));
-const flyPoints = new THREE.Points(flyGeo, new THREE.PointsMaterial({ color: 0xfff27a, size: .14 })); scene.add(flyPoints);
+const flyPoints = new THREE.Points(flyGeo, new THREE.PointsMaterial({ color: 0xfff27a, size: .2 })); scene.add(flyPoints);
 
 /* ---------- Characters ---------- */
 const lam = c => new THREE.MeshLambertMaterial({ color: c });
 function box(w, h, d, c) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), lam(c)); }
 
-// The boy
+// The boy: round shapes, a face, knees and elbows that bend
 const boy = new THREE.Group(); scene.add(boy);
 const body = new THREE.Group(); boy.add(body);
-const SKIN = 0x6b4226;
-const torso = box(.62, .7, .36, 0xd23b2a); torso.position.y = 1.15; body.add(torso);
-const pack = box(.46, .5, .2, 0x2d5a3a); pack.position.set(0, 1.18, .27); body.add(pack);
-const head = new THREE.Mesh(new THREE.SphereGeometry(.3, 16, 12), lam(SKIN)); head.position.y = 1.78; body.add(head);
-const hair = new THREE.Mesh(new THREE.SphereGeometry(.315, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), lam(0x111111));
-hair.position.y = 1.8; body.add(hair);
-function limb(w, h, c, y, x) {
-  const p = new THREE.Group(); p.position.set(x, y, 0);
-  const m = box(w, h, w, c); m.position.y = -h / 2; p.add(m);
-  body.add(p); return p;
+const SKIN = 0x6b4226, SHIRT = 0xd8382a, SHORTS = 0x2a3f78;
+const sm = (g, c) => new THREE.Mesh(g, typeof c === 'number' ? lam(c) : c);
+const torso = sm(new THREE.CylinderGeometry(.31, .26, .7, 14), SHIRT); torso.position.y = 1.17; torso.scale.z = .66; body.add(torso);
+const stripe = sm(new THREE.CylinderGeometry(.312, .295, .11, 14), 0xa8a296); stripe.position.y = 1.28; stripe.scale.z = .67; body.add(stripe);
+const shoulders = sm(new THREE.SphereGeometry(.31, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), SHIRT); shoulders.position.y = 1.5; shoulders.scale.set(1, .35, .66); body.add(shoulders);
+const hips = sm(new THREE.CylinderGeometry(.27, .27, .24, 14), SHORTS); hips.position.y = .82; hips.scale.z = .7; body.add(hips);
+const neck = sm(new THREE.CylinderGeometry(.09, .1, .16, 8), SKIN); neck.position.y = 1.58; body.add(neck);
+const pack = new THREE.Group(); pack.position.set(0, 1.2, .25); body.add(pack);
+{
+  const bag = sm(new THREE.BoxGeometry(.46, .52, .2), 0x2f6a3e); pack.add(bag);
+  const top = sm(new THREE.CylinderGeometry(.1, .1, .46, 10), 0x2f6a3e); top.rotation.z = Math.PI / 2; top.position.y = .26; pack.add(top);
+  const pocket = sm(new THREE.BoxGeometry(.32, .2, .07), 0x24532f); pocket.position.set(0, -.1, .12); pack.add(pocket);
+  const zip = sm(new THREE.BoxGeometry(.3, .025, .02), 0xf2d230); zip.position.set(0, 0, .16); pack.add(zip);
+  for (const x of [-.15, .15]) { const st = sm(new THREE.BoxGeometry(.06, .56, .03), 0x1e3a26); st.position.set(x, .02, -.46); pack.add(st); }
 }
-const legL = limb(.22, .78, 0x2a3b66, .82, -.15), legR = limb(.22, .78, 0x2a3b66, .82, .15);
-const armL = limb(.17, .62, SKIN, 1.46, -.41), armR = limb(.17, .62, SKIN, 1.46, .41);
-const watch = box(.2, .1, .2, 0xc9b26a); watch.position.y = -.5; armL.add(watch);
+const head = new THREE.Group(); head.position.y = 1.86; body.add(head);
+{
+  const skull = sm(new THREE.SphereGeometry(.3, 22, 16), SKIN); skull.scale.y = 1.04; head.add(skull);
+  const cap = sm(new THREE.SphereGeometry(.318, 22, 10, 0, Math.PI * 2, 0, Math.PI * .46), 0x121212); cap.position.y = .02; cap.rotation.x = .25; head.add(cap);
+  for (let i = 0; i < 14; i++) { const c = sm(new THREE.SphereGeometry(.07, 6, 5), 0x121212); const a = Math.random() * Math.PI * 2, r = .2 + Math.random() * .08; c.position.set(Math.cos(a) * r, .2 + Math.random() * .08, Math.sin(a) * r + .05); head.add(c); }
+  for (const x of [-1, 1]) {
+    const ear = sm(new THREE.SphereGeometry(.07, 8, 6), SKIN); ear.position.set(x * .3, 0, .02); ear.scale.z = .6; head.add(ear);
+    const eye = sm(new THREE.SphereGeometry(.072, 12, 8), new THREE.MeshBasicMaterial({ color: 0xf4f4f0 })); eye.position.set(x * .11, .03, -.255); eye.scale.z = .5; head.add(eye);
+    const pup = sm(new THREE.SphereGeometry(.04, 10, 8), new THREE.MeshBasicMaterial({ color: 0x140c08 })); pup.position.set(x * .105, .03, -.29); pup.scale.z = .5; head.add(pup);
+    const brow = sm(new THREE.BoxGeometry(.11, .025, .03), 0x0c0c0c); brow.position.set(x * .11, .13, -.27); brow.rotation.z = -x * .15; head.add(brow);
+  }
+  const nose = sm(new THREE.SphereGeometry(.045, 8, 6), 0x5e3a20); nose.position.set(0, -.04, -.3); head.add(nose);
+  const mouth = sm(new THREE.BoxGeometry(.11, .025, .02), 0x2a0e08); mouth.position.set(0, -.14, -.27); head.add(mouth);
+}
+function limb(x, y, len, w, upC, lowC, end) { // pivot at the hip or shoulder, a second joint in the middle
+  const p = new THREE.Group(); p.position.set(x, y, 0); body.add(p);
+  const up = sm(new THREE.CylinderGeometry(w, w * .9, len / 2 + .04, 10), upC); up.position.y = -len / 4; p.add(up);
+  const j = new THREE.Group(); j.position.y = -len / 2; p.add(j);
+  const knob = sm(new THREE.SphereGeometry(w * .9, 10, 8), lowC); j.add(knob);
+  const lo = sm(new THREE.CylinderGeometry(w * .88, w * .72, len / 2, 10), lowC); lo.position.y = -len / 4; j.add(lo);
+  end.position.y = -len / 2; j.add(end);
+  p.userData.j = j; return p;
+}
+function shoe() {
+  const g = new THREE.Group();
+  const top = sm(new THREE.BoxGeometry(.2, .13, .34), 0xf2f2ee); top.position.set(0, -.02, -.06); g.add(top);
+  const sole = sm(new THREE.BoxGeometry(.21, .05, .36), 0xd8382a); sole.position.set(0, -.1, -.06); g.add(sole);
+  return g;
+}
+function hand() { return sm(new THREE.SphereGeometry(.085, 10, 8), SKIN); }
+const legL = limb(-.14, .84, .82, .105, SHORTS, SKIN, shoe()), legR = limb(.14, .84, .82, .105, SHORTS, SKIN, shoe());
+const armL = limb(-.39, 1.47, .66, .078, SHIRT, SKIN, hand()), armR = limb(.39, 1.47, .66, .078, SHIRT, SKIN, hand());
+const watch = sm(new THREE.BoxGeometry(.18, .08, .18), 0xc9b26a); watch.position.y = -.24; armL.userData.j.add(watch);
+const watchFace = sm(new THREE.BoxGeometry(.12, .02, .12), new THREE.MeshBasicMaterial({ color: 0x7dffa0 })); watchFace.position.set(0, -.24, -.08); watchFace.rotation.x = Math.PI / 2; armL.userData.j.add(watchFace);
+// soft round shadows on the ground
+const shadowM = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: .55, map: canvasTex(64, 64, g => {
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(0,0,0,.9)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }) });
+const shadowG = new THREE.PlaneGeometry(1, 1); shadowG.rotateX(-Math.PI / 2);
+const boyShadow = new THREE.Mesh(shadowG, shadowM); boyShadow.scale.set(1.3, 1, 1.1); scene.add(boyShadow);
 let boyWings, boyBow; // built once the wing and bow shapes exist
 
 // Zombies: white sheet, only the face shows
-const sheetM = new THREE.MeshLambertMaterial({ color: 0xf2f2ee, emissive: 0x30303a, side: THREE.DoubleSide });
-const faceM = lam(0x8d978a), blackM = new THREE.MeshBasicMaterial({ color: 0x050505 }), eyeM = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
-const sheetG = new THREE.CylinderGeometry(.42, 1.0, 2.3, 14, 4, true), zHeadG = new THREE.SphereGeometry(.45, 16, 12);
-const faceG = new THREE.CircleGeometry(.27, 20), sockG = new THREE.CircleGeometry(.07, 12), eyeG = new THREE.CircleGeometry(.03, 8);
-const mouthG = new THREE.PlaneGeometry(.18, .05), zArmG = new THREE.CylinderGeometry(.11, .16, 1.1, 8);
+const sheetM = new THREE.MeshLambertMaterial({ color: 0x9ea0a6, emissive: 0x0a0a12, side: THREE.DoubleSide });
+const faceM = lam(0x7b8878), handM = lam(0x6f7d6c), blackM = new THREE.MeshBasicMaterial({ color: 0x050505 }), eyeM = new THREE.MeshBasicMaterial({ color: 0xff6a4a });
+const eyeGlowM = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, map: canvasTex(64, 64, g => {
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,120,80,1)'); r.addColorStop(.25, 'rgba(255,40,20,.6)'); r.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }) });
+// The sheet: folds, a torn hem, and it waves while he runs
+const sheetG = new THREE.CylinderGeometry(.4, 1.02, 2.3, 28, 7, true);
+{
+  const p = sheetG.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), low = (1.15 - y) / 2.3;
+    const k = 1 + Math.sin(a * 9) * .05 * low;
+    p.setXYZ(i, x * k, y < -1.1 ? y + (Math.sin(a * 13) * .5 + .5) * .22 * (i % 2 ? 1 : .6) : y, z * k);
+  }
+  sheetG.computeVertexNormals();
+  sheetG.userData.base = Float32Array.from(p.array);
+}
+function waveSheet(t) {
+  const p = sheetG.attributes.position, b = sheetG.userData.base;
+  for (let i = 0; i < p.count; i++) {
+    const x = b[i * 3], y = b[i * 3 + 1], z = b[i * 3 + 2], low = Math.max(0, (.6 - y) / 1.75), a = Math.atan2(z, x);
+    const w = 1 + Math.sin(t * 9 + a * 3) * .07 * low;
+    p.setXYZ(i, x * w, y + Math.sin(t * 11 + a * 5) * .05 * low, z * w + low * low * .25);
+  }
+  p.needsUpdate = true;
+}
+const zHeadG = new THREE.SphereGeometry(.46, 20, 14), rimG = new THREE.TorusGeometry(.29, .07, 8, 20);
+const faceG = new THREE.SphereGeometry(.29, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), sockG = new THREE.SphereGeometry(.085, 10, 8), eyeG = new THREE.SphereGeometry(.035, 8, 6);
+const mouthG = new THREE.BoxGeometry(.16, .07, .04), toothG = new THREE.ConeGeometry(.015, .04, 4), glowG = new THREE.PlaneGeometry(.34, .34);
+const zArmG = new THREE.CylinderGeometry(.11, .17, 1.1, 10), zHandG = new THREE.SphereGeometry(.12, 10, 8), fingerG = new THREE.CylinderGeometry(.025, .02, .16, 5);
 function buildZombie() {
   const z = new THREE.Group(), arms = [];
   const s = new THREE.Mesh(sheetG, sheetM); s.position.y = 1.25; z.add(s);
   const h = new THREE.Mesh(zHeadG, sheetM); h.position.y = 2.55; z.add(h);
-  const f = new THREE.Mesh(faceG, faceM); f.position.set(0, 2.55, -.43); f.rotation.y = Math.PI; z.add(f);
+  const rim = new THREE.Mesh(rimG, sheetM); rim.position.set(0, 2.55, -.36); z.add(rim);
+  const f = new THREE.Mesh(faceG, faceM); f.position.set(0, 2.55, -.3); f.rotation.x = -Math.PI / 2; f.scale.set(1, .45, 1); z.add(f);
   for (const x of [-.1, .1]) {
-    const sock = new THREE.Mesh(sockG, blackM); sock.position.set(x, 2.62, -.445); sock.rotation.y = Math.PI; z.add(sock);
-    const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(x, 2.62, -.45); eye.rotation.y = Math.PI; z.add(eye);
+    const sock = new THREE.Mesh(sockG, blackM); sock.position.set(x, 2.62, -.4); sock.scale.z = .4; z.add(sock);
+    const eye = new THREE.Mesh(eyeG, eyeM); eye.position.set(x, 2.62, -.44); z.add(eye);
+    const gl = new THREE.Mesh(glowG, eyeGlowM); gl.position.set(x, 2.62, -.47); gl.rotation.y = Math.PI; z.add(gl);
   }
-  const m = new THREE.Mesh(mouthG, blackM); m.position.set(0, 2.44, -.445); m.rotation.y = Math.PI; z.add(m);
+  const m = new THREE.Mesh(mouthG, blackM); m.position.set(0, 2.44, -.42); z.add(m);
+  for (const x of [-.05, 0, .05]) { const tt = new THREE.Mesh(toothG, lam(0xd8d0b0)); tt.position.set(x, 2.46, -.445); tt.rotation.x = Math.PI; z.add(tt); }
   for (const x of [-.45, .45]) {
     const a = new THREE.Mesh(zArmG, sheetM);
     a.rotation.x = -Math.PI / 2 + .15; a.position.set(x, 1.95, -.55); z.add(a); arms.push(a);
+    const hd = new THREE.Mesh(zHandG, handM); hd.position.y = .62; a.add(hd);
+    for (let i = 0; i < 4; i++) { const fg = new THREE.Mesh(fingerG, handM); fg.position.set(-.07 + i * .045, .74, 0); fg.rotation.x = .3; a.add(fg); }
   }
+  const sh = new THREE.Mesh(shadowG, shadowM); sh.scale.set(2.2, 1, 2.2); sh.position.y = -.1; z.add(sh);
   z.userData = { sheet: s, arms };
   return z;
 }
@@ -322,7 +460,7 @@ paveShape.moveTo(-.5, -1);
 for (const [x, y] of [[.5, -1], [.5, -.45], [.3, -.3], [.3, .3], [.5, .45], [.5, 1], [-.5, 1], [-.5, .45], [-.3, .3], [-.3, -.3], [-.5, -.45], [-.5, -1]]) paveShape.lineTo(x, y);
 const coinG = new THREE.ExtrudeGeometry(paveShape, { depth: .25, bevelEnabled: true, bevelSize: .05, bevelThickness: .05, bevelSegments: 1 });
 coinG.center(); coinG.scale(.3, .3, .3);
-const coinM = new THREE.MeshLambertMaterial({ color: 0xf0c040, emissive: 0x6a4a00 });
+const coinM = new THREE.MeshLambertMaterial({ color: 0xffd24a, emissive: 0xa07000 });
 
 // Power-ups: bow and angel wings
 const glowM = new THREE.MeshBasicMaterial({ color: 0x9fe3ff, transparent: true, opacity: .55 });
@@ -1206,7 +1344,20 @@ function applyMap(idx) {
   MAP = m;
   scene.background.setHex(m.sky); scene.fog.color.setHex(m.sky); scene.fog.near = m.fog[0]; scene.fog.far = m.fog[1];
   paint(grassT, m.grass[0], m.grass[1], 2500, 3);
-  paint(pathT, m.path[0], m.path[1], 1800, 4);
+  { const g = grassT.image.getContext('2d'); for (let i = 0; i < 900; i++) { g.fillStyle = m.grass[1][i % 3]; g.fillRect(Math.random() * 256, Math.random() * 256, 1, 3 + Math.random() * 4); } grassT.needsUpdate = true; }
+  { // sky colours from the map's night colour
+    const c = new THREE.Color(m.sky);
+    skyDome.material.uniforms.uTop.value.copy(c).multiplyScalar(.35);
+    skyDome.material.uniforms.uHor.value.copy(c).lerp(new THREE.Color(0x4a5a8e), .45);
+  }
+  paint(pathT, m.path[0], m.path[1], 2600, 2.5);
+  { // worn tracks and grassy dark edges
+    const g = pathT.image.getContext('2d');
+    for (const x of [64, 128, 192]) { const r = g.createLinearGradient(x - 22, 0, x + 22, 0); r.addColorStop(0, 'rgba(255,240,210,0)'); r.addColorStop(.5, 'rgba(255,240,210,.07)'); r.addColorStop(1, 'rgba(255,240,210,0)'); g.fillStyle = r; g.fillRect(x - 22, 0, 44, 256); }
+    for (const [a, b] of [[0, 30], [256, 226]]) { const r = g.createLinearGradient(a, 0, b, 0); r.addColorStop(0, 'rgba(0,0,0,.55)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(Math.min(a, b), 0, 30, 256); }
+    g.fillStyle = m.grass[1][0];
+    for (let i = 0; i < 260; i++) { const x = Math.random() < .5 ? Math.random() * 12 : 256 - Math.random() * 12; g.fillRect(x, Math.random() * 256, 2, 4 + Math.random() * 6); }
+  }
   if (m.dash) { const g = pathT.image.getContext('2d'); g.fillStyle = '#d8d0a0'; for (let y = 0; y < 256; y += 64) { g.fillRect(0, y, 3, 34); g.fillRect(253, y, 3, 34); } pathT.needsUpdate = true; }
   sideTex.needsUpdate = true;
   const water = m.sea || 0;
@@ -1259,6 +1410,7 @@ function moveWorld(dz) {
     flyPos[i * 3 + 2] += dz;
     if (flyPos[i * 3 + 2] > 10) flyPos[i * 3 + 2] -= 100;
   }
+  for (const m of mist) { m.position.z += dz; if (m.position.z > 12) { m.position.z -= 112; m.position.x = (Math.random() - .5) * 22; } }
   pathT.offset.y += dz / 6; grassT.offset.y += dz / 6; sandT.offset.y += dz / 6; seaT.offset.y += dz / 6;
 }
 
@@ -1404,14 +1556,19 @@ function tick() {
     phase += dt * 3;
     legL.rotation.x = Math.sin(phase) * .35; legR.rotation.x = -Math.sin(phase) * .35;
     armL.rotation.x = -.9 + Math.sin(t * 2) * .05; armR.rotation.x = Math.sin(phase) * .2;
-    head.rotation.y = hair.rotation.y = Math.sin(t * .8) * .6;
+    head.rotation.y = Math.sin(t * .8) * .6;
+    legL.userData.j.rotation.x = legR.userData.j.rotation.x = -.1; armL.userData.j.rotation.x = 1.5; armR.userData.j.rotation.x = .25;
   } else if (running) {
     phase += dt * speed * .75;
     const sw = py > 0 ? .3 : 1;
     legL.rotation.x = Math.sin(phase) * 1.0 * sw - (py > 0 ? .8 : 0);
     legR.rotation.x = -Math.sin(phase) * 1.0 * sw - (py > 0 ? .3 : 0);
     armL.rotation.x = -Math.sin(phase) * 1.1; armR.rotation.x = Math.sin(phase) * 1.1;
-    head.rotation.y = hair.rotation.y = 0;
+    head.rotation.y = 0;
+    legL.userData.j.rotation.x = -(.25 + Math.max(0, -Math.sin(phase)) * 1.5) * sw - (py > 0 ? .9 : 0);
+    legR.userData.j.rotation.x = -(.25 + Math.max(0, Math.sin(phase)) * 1.5) * sw - (py > 0 ? .6 : 0);
+    armL.userData.j.rotation.x = armR.userData.j.rotation.x = 1.25;
+    head.rotation.x = .12;
     if (nailT > 0) { legR.rotation.x = Math.sin(phase) * .25; body.rotation.z = Math.sin(phase) * .12; } else body.rotation.z = 0;
     const sl = sliding > 0;
     body.scale.y += ((sl ? .5 : 1) - body.scale.y) * Math.min(1, dt * 18);
@@ -1423,6 +1580,9 @@ function tick() {
     boy.position.y = Math.max(0, boy.position.y - dt * 4);
   }
   lamp.position.set(boy.position.x, 2.4, boy.position.z - 1);
+  boyShadow.position.set(boy.position.x, .04, boy.position.z);
+  boyShadow.scale.set(1.3 / (1 + py * .35), 1, 1.1 / (1 + py * .35)); boyShadow.material.opacity = .55 / (1 + py * .3);
+  waveSheet(t * (running ? 1 : .4));
 
   // Zombie
   const close = (danger > 0 || chase > 0 || nailT > 0) && wingT <= 0;
@@ -1486,7 +1646,9 @@ function tick() {
 
   $('vig').style.opacity = state === 'dead' ? 1 : danger > 0 || nailT > 0 ? .7 : 0;
 
-  renderer.render(scene, camera);
+  if (running) checkPerf(dt);
+  skyDome.position.copy(camera.position);
+  if (composer) composer.render(); else renderer.render(scene, camera);
 }
 tick();
 

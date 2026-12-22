@@ -378,6 +378,7 @@ const legL = limb(-.14, .84, .82, .105, SHORTS, SKIN, shoe()), legR = limb(.14, 
 const armL = limb(-.39, 1.47, .66, .078, SHIRT, SKIN, hand()), armR = limb(.39, 1.47, .66, .078, SHIRT, SKIN, hand());
 const watch = sm(new THREE.BoxGeometry(.18, .08, .18), 0xc9b26a); watch.position.y = -.24; armL.userData.j.add(watch);
 const watchFace = sm(new THREE.BoxGeometry(.12, .02, .12), new THREE.MeshBasicMaterial({ color: 0x7dffa0 })); watchFace.position.set(0, -.24, -.08); watchFace.rotation.x = Math.PI / 2; armL.userData.j.add(watchFace);
+const procBoy = []; body.traverse(o => o.isMesh && procBoy.push(o)); // simple shapes, hidden once the Blender model arrives
 // soft round shadows on the ground
 const shadowM = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: .55, map: canvasTex(64, 64, g => {
   const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(0,0,0,.9)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }) });
@@ -435,9 +436,79 @@ function buildZombie() {
     for (let i = 0; i < 4; i++) { const fg = new THREE.Mesh(fingerG, handM); fg.position.set(-.07 + i * .045, .74, 0); fg.rotation.x = .3; a.add(fg); }
   }
   const sh = new THREE.Mesh(shadowG, shadowM); sh.scale.set(2.2, 1, 2.2); sh.position.y = -.1; z.add(sh);
-  z.userData = { sheet: s, arms };
+  z.userData = { sheet: s, arms, shadow: sh };
+  if (MODELS.zonbi) dressZombie(z);
   return z;
 }
+
+/* ---------- Blender models (models/boy.glb, models/zonbi.glb) ---------- */
+// They load in the background; until then the simple shapes stand in.
+const MODELS = {};
+function toToon(root) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    const m = o.material, c = m.color.clone().convertLinearToSRGB();
+    const glow = /zeye|watch_screen|shine/.test(m.name);
+    o.material = glow ? new THREE.MeshBasicMaterial({ color: c })
+      : new THREE.MeshLambertMaterial({ color: c, vertexColors: !!o.geometry.attributes.color, side: /cloth/.test(m.name) ? THREE.DoubleSide : THREE.FrontSide });
+    o.material.name = m.name;
+  });
+  bend(root);
+}
+function dressZombie(z) {
+  const u = z.userData;
+  z.children.forEach(o => { if (o !== u.shadow) o.visible = false; });
+  const parts = MODELS.zonbi;
+  z.add(parts.z_body.clone());
+  u.arms.forEach((old, i) => {
+    const src = parts[i ? 'z_armR' : 'z_armL'], p = new THREE.Group();
+    p.position.copy(src.position); const a = src.clone(); a.position.set(0, 0, 0); p.add(a);
+    p.userData.base = 0; z.add(p); u.arms[i] = p;
+  });
+}
+let robeBase = null;
+function waveRobe(t) { // the bottom of the robe flaps while he runs
+  const g = MODELS.zonbi && MODELS.zonbi.robeGeo; if (!g) return;
+  const p = g.attributes.position;
+  if (!robeBase) robeBase = Float32Array.from(p.array);
+  for (let i = 0; i < p.count; i++) {
+    const x = robeBase[i * 3], y = robeBase[i * 3 + 1], z = robeBase[i * 3 + 2], low = Math.max(0, (1.7 - y) / 1.7), a = Math.atan2(z, x);
+    const w = 1 + Math.sin(t * 9 + a * 3) * .06 * low;
+    p.setXYZ(i, x * w, y + Math.sin(t * 11 + a * 5) * .04 * low, z * w + low * low * .22);
+  }
+  p.needsUpdate = true;
+}
+function loadModels() {
+  const L = new THREE.GLTFLoader();
+  const get = (name, done) => { // models/<name>.js holds the .glb as base64 text
+    const sc = document.createElement('script'); sc.src = 'models/' + name + '.js';
+    sc.onload = () => { const b = atob(window.ZONBI_GLB[name]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); L.parse(a.buffer, '', done, () => {}); };
+    document.head.appendChild(sc);
+  };
+  get('boy', gl => {
+    const parts = {}; gl.scene.traverse(o => { if (/^b_/.test(o.name)) parts[o.name] = o; });
+    if (!parts.b_body) return;
+    Object.values(parts).forEach(o => toToon(o));
+    procBoy.forEach(o => o.visible = false);
+    const put = (name, parent) => { const o = parts[name]; o.position.set(0, 0, 0); parent.add(o); };
+    put('b_body', body); put('b_head', head);
+    for (const [L, leg, arm] of [['L', legL, armL], ['R', legR, armR]]) {
+      put('b_leg' + L + '_up', leg); put('b_leg' + L + '_low', leg.userData.j);
+      put('b_arm' + L + '_up', arm); put('b_arm' + L + '_low', arm.userData.j);
+    }
+  });
+  get('zonbi', gl => {
+    const parts = {}; gl.scene.traverse(o => { if (/^z_/.test(o.name)) parts[o.name] = o; });
+    if (!parts.z_body) return;
+    Object.values(parts).forEach(o => toToon(o));
+    parts.z_body.traverse(o => { if (o.isMesh && /cloth/.test(o.material.name) && o.geometry.attributes.color) parts.robeGeo = o.geometry; });
+    MODELS.zonbi = parts;
+    dressZombie(zom);
+    obstacles.forEach(o => o.mesh && o.mesh.userData.z && dressZombie(o.mesh.userData.z));
+  });
+}
+new Promise(res => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js'; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); })
+  .then(ok => ok && setTimeout(loadModels, 0));
 const zom = buildZombie(); zom.scale.setScalar(.85); scene.add(zom);
 const sheet = zom.userData.sheet, zArms = zom.userData.arms;
 
@@ -1582,7 +1653,7 @@ function tick() {
   lamp.position.set(boy.position.x, 2.4, boy.position.z - 1);
   boyShadow.position.set(boy.position.x, .04, boy.position.z);
   boyShadow.scale.set(1.3 / (1 + py * .35), 1, 1.1 / (1 + py * .35)); boyShadow.material.opacity = .55 / (1 + py * .3);
-  waveSheet(t * (running ? 1 : .4));
+  waveSheet(t * (running ? 1 : .4)); waveRobe(t * (running ? 1 : .4));
 
   // Zombie
   const close = (danger > 0 || chase > 0 || nailT > 0) && wingT <= 0;
@@ -1593,7 +1664,7 @@ function tick() {
   zom.position.z += (zz - zom.position.z) * Math.min(1, dt * (state === 'dead' ? 6 : 2));
   zom.position.y = .15 + Math.sin(t * (running ? 9 : 3)) * .1;
   zom.rotation.z = Math.sin(t * (running ? 9 : 2)) * .06;
-  zArms.forEach((a, i) => a.rotation.x = -Math.PI / 2 + .15 + Math.sin(t * 7 + i * 3) * .12);
+  zArms.forEach((a, i) => a.rotation.x = (a.userData.base ?? -Math.PI / 2 + .15) + Math.sin(t * 7 + i * 3) * .12);
   sheet.scale.x = sheet.scale.z = 1 + Math.sin(t * 10) * .04;
 
   // Camera

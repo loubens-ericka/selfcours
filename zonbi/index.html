@@ -499,7 +499,7 @@ function fit(src, size, dim = 'y', rotY = 0) { // a copy sized so its height (or
 const OB = { log: ['tronc', 2.0, 'x', 0], van: ['taptap2', 4.4, 'z', -Math.PI / 2], barrow: ['brouette', 1.9, 'z', -Math.PI / 2],
   banana: ['banane', .95, 'x', 0], moto: ['moto', 1.9, 'x', 0], nails: ['planche', 1.15, 'x', 0], chest: ['coffre', 1.15, 'x', 0], wings: ['ailes', 1.5, 'x', 0], bow: ['arc', 1.3, 'x', 0] };
 function modelObstacle(type, g) { // true when a Meshy model now stands for this obstacle
-  if (type === 'block' && MODELS.tombe && Math.random() < .5) { g.add(fit(MODELS.tombe, 1.7)); return true; }
+  if (type === 'block' && MODELS.tombe) { g.add(fit(MODELS.tombe, 1.7)); return true; } // only the 3D tomb
   const d = OB[type]; if (!d || !MODELS[d[0]]) return false;
   const m = fit(MODELS[d[0]], d[1], d[2], d[3]);
   if (type === 'bow' || type === 'wings') {
@@ -700,7 +700,7 @@ function loadModels() {
     root.scale.setScalar(SEAT.h / h); root.position.y = -b.min.y * SEAT.h / h;
     root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     zomSit = new THREE.Group(); zomSit.add(root); zomSit.visible = false; scene.add(zomSit);
-    const eyes = new THREE.Sprite(eyeHaloM); eyes.scale.set(.5, .25, 1); eyes.position.set(0, SEAT.eye, .18); zomSit.add(eyes);
+    const crate = box(.52, .3, .46, 0x6b4a2b); crate.position.set(.12, .15, -.4); zomSit.add(crate); // what he sits on
   });
   get('zonbi3d', gl => {
     toToon(gl.scene, { r: .9, env: .35 }); MODELS.zonbi3d = gl.scene;
@@ -834,12 +834,8 @@ function makeObstacle(type) {
     p.position.y = 1.2; g.add(p); g.userData.spin = p;
   } else if (type === 'runner') { // another zonbi running at the boy
     const z = buildZombie(); z.rotation.y = Math.PI; z.scale.setScalar(.8); g.add(z); g.userData.z = z;
-  } else if (Math.random() < .5) {
+  } else { // a rock until the 3D tomb has loaded
     const r = new THREE.Mesh(rockG, stoneM); r.position.y = .75; r.rotation.set(Math.random(), Math.random(), 0); g.add(r);
-  } else { // tombstone with a cross
-    const t = box(1.1, 1.3, .35, 0x8a8f94); t.position.y = .65; g.add(t);
-    const c1 = box(.14, .9, .14, 0x4a3a2a); c1.position.y = 1.75; g.add(c1);
-    const c2 = box(.6, .14, .14, 0x4a3a2a); c2.position.y = 1.9; g.add(c2);
   }
   scene.add(g);
   return g;
@@ -1199,8 +1195,17 @@ function playCine(name, caption = '') {
 $('cineSkip').addEventListener('click', e => { e.stopPropagation(); cineDone && cineDone(); });
 
 /* ---------- Riding a tap-tap: beside a parked one, swipe toward it to climb in ---------- */
-const SEAT = { x: .25, y: .5, z: 2.05, s: .44, ry: 0, rx: -.1, h: 1.45, eye: 1.22, sx: .3, sy: .3, sz: 2.3 }; // on the tailgate, facing the road behind, legs hanging
-let zomSit = null, zsMix = null; window.zrSeat = SEAT;
+const SEAT = { x: .25, y: .5, z: 2.05, s: .44, ry: 0, rx: -.1, h: 1.45, eye: 1.22, sx: -.12, sy: .64, sz: 1.85 }; // inside the van bed on a crate, feet on the floor, facing the road behind
+const SIT_LEAN = [-.45, -.35]; window.zrLean = SIT_LEAN; // back and head lifted: the sitting clip hunches him over
+const _q = new THREE.Quaternion(), _ax = new THREE.Vector3(), _pq = new THREE.Quaternion();
+function straightenSit() { // tilts a bone backwards around the zombie's own left-right axis
+  if (!zomSit.userData.bones) { const b = {}; zomSit.traverse(o => { if (o.isBone && /Spine2$/.test(o.name)) b.sp = o; if (o.isBone && /Neck$/.test(o.name)) b.nk = o; }); zomSit.userData.bones = b; }
+  const { sp, nk } = zomSit.userData.bones;
+  [[sp, SIT_LEAN[0]], [nk, SIT_LEAN[1]]].forEach(([bn, a]) => { if (!bn) return;
+    bn.parent.getWorldQuaternion(_pq); _ax.set(1, 0, 0).applyQuaternion(zomSit.quaternion).applyQuaternion(_pq.invert());
+    bn.quaternion.premultiply(_q.setFromAxisAngle(_ax, a)); bn.updateMatrixWorld(true); });
+}
+let zomSit = null, zsMix = null; window.zrSeat = SEAT; window.zrRideCar = () => [rideCar, zomSit];
 function vanBeside() {
   if (state !== 'run' || rideT > 0 || py - gy > .05) return null;
   return obstacles.find(o => o.type === 'van' && !o.kill && Math.abs(o.lane - lane) === 1 && o.mesh.position.z > -4 && o.mesh.position.z < 2.4) || null;
@@ -1219,7 +1224,7 @@ function endRide() {
   rideT = 0; body.visible = true; boyShadow.visible = true;
   if (rideCar) rideCar.visible = false;
 }
-window.zrObs = () => obstacles; window.zrZom = () => zom; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.van != null) addObstacle('van', o.van, -30); if (o.block != null) addObstacle('block', o.block, -30); if (o.swipe) input(o.swipe); if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
+window.zrObs = () => obstacles; window.zrZom = () => zom; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.ride) rideT = o.ride; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.van != null) addObstacle('van', o.van, -30); if (o.block != null) addObstacle('block', o.block, -30); if (o.swipe) input(o.swipe); if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
 $('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
 $('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
@@ -2256,6 +2261,7 @@ function tick() {
   stumbleT = Math.max(0, stumbleT - dt);
   if (boyMix) boyAnim(dt, boyMode());
   lamp.position.set(boy.position.x, gy + 2.4, boy.position.z - 1);
+  lamp.intensity = rideT > 0 ? 0 : 1.7; // in the tap-tap the lamp would blind the back of the van
   const hg = py - gy; boyShadow.position.set(boy.position.x, gy + .04, boy.position.z);
   boyShadow.scale.set(1.3 / (1 + hg * .35), 1, 1.1 / (1 + hg * .35)); boyShadow.material.opacity = .55 / (1 + hg * .3);
   waveSheet(t * (running ? 1 : .4)); waveRobe(t * (running ? 1 : .4));
@@ -2273,7 +2279,7 @@ function tick() {
   if (zomSit) zomSit.visible = !!seated;
   if (seated && zomSit) { // sitting on the tailgate, swaying with the bumps; the floating one is hidden
     const S = SEAT, rc = rideCar.position;
-    zsMix.update(dt);
+    zsMix.update(dt); straightenSit();
     zomSit.position.set(rc.x + S.sx, rc.y + S.sy + Math.abs(Math.sin(elapsed * 14)) * .04, rc.z + S.sz);
     zomSit.rotation.set(0, 0, Math.sin(t * 3) * .04);
     zom.visible = false;

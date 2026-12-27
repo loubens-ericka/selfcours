@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Zonbi Run</title>
+<title>Zombie Lavil</title>
 <meta name="claude:search" content="Jeu de course infinie en 3D, dans le style de Temple Run. Un petit garçon court la nuit dans une forêt, poursuivi par un zombie haïtien couvert d'un drap blanc. Le joueur glisse le doigt ou utilise les flèches pour changer de voie, sauter par-dessus les troncs et se baisser sous les branches. La vitesse augmente jusqu'à un palier.">
-<link href="https://fonts.googleapis.com/css2?family=Creepster&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Rubik+Wet+Paint&family=Permanent+Marker&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -17,27 +17,30 @@ canvas{display:block;position:fixed;inset:0}
 #vig{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 120px 40px rgba(180,0,0,.75);opacity:0;transition:opacity .3s}
 .ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:14px;padding:24px 20px max(34px,env(safe-area-inset-bottom));text-align:center;background:linear-gradient(transparent 35%,rgba(5,8,20,.92))}
 .hide,#hud.hide{display:none}
-h1{font:400 clamp(52px,14vw,96px)/1 Creepster,cursive;margin:0;color:#f4f1d8;text-shadow:0 0 24px rgba(200,220,255,.5),0 4px 0 #000;letter-spacing:2px}
+h1{font:400 clamp(56px,16vw,104px)/.92 'Rubik Wet Paint',cursive;margin:0;color:#fff;letter-spacing:1px;transform:rotate(-4deg)}
+h1.logo span{display:block;-webkit-text-stroke:3px #000;paint-order:stroke fill;text-shadow:0 0 22px rgba(140,255,40,.55),4px 5px 0 #000}
+h1.logo span:first-child{color:#8be02a}
+h1.logo span:last-child{color:#f4f4f0;margin-left:.5em}
 p{margin:0;max-width:34ch}
 .watch{font:800 34px/1 Nunito,monospace;background:#111;border:4px solid #8a7d5a;border-radius:16px;padding:8px 16px;color:#ff4b3a;text-shadow:0 0 10px #ff4b3a;animation:blink 1s steps(2) infinite}
 @keyframes blink{50%{opacity:.35}}
-button{font:800 22px Nunito,sans-serif;background:#d23b2a;color:#fff;border:0;border-radius:40px;padding:14px 46px;min-height:54px;box-shadow:0 5px 0 #7a1a10;cursor:pointer}
-button:active{transform:translateY(3px);box-shadow:0 2px 0 #7a1a10}
+button{font:400 24px 'Permanent Marker',Nunito,sans-serif;background:#8be02a;color:#0c1406;border:3px solid #000;border-radius:14px;padding:12px 44px;min-height:54px;box-shadow:0 5px 0 #000,0 0 18px rgba(140,255,40,.45);cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 2px 0 #000}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .help{font-size:14px;opacity:.75}
-#over h2{font:400 clamp(40px,11vw,70px)/1 Creepster,cursive;margin:0;color:#ff5a46;text-shadow:0 4px 0 #000}
+#over h2{font:400 clamp(40px,11vw,70px)/1 'Permanent Marker',cursive;margin:0;color:#ff5a46;text-shadow:0 4px 0 #000}
 #score{font-size:24px;font-weight:800}
 #coins{font-size:18px;color:#ffd84a}
 #mapSel{display:flex;align-items:center;gap:12px;background:rgba(0,0,0,.35);border-radius:16px;padding:8px 10px;min-width:min(88vw,340px);justify-content:space-between}
-#mapName{font:400 30px/1 Creepster,cursive;color:#9fe3ff;letter-spacing:1px}
+#mapName{font:400 28px/1 'Permanent Marker',cursive;color:#8be02a;letter-spacing:1px}
 #mapSub{font-size:14px;opacity:.85;margin-top:4px}
-.arrowBtn{background:rgba(255,255,255,.12);box-shadow:none;font-size:22px;padding:0;width:48px;height:48px;min-height:48px;border-radius:50%}
+.arrowBtn{background:rgba(255,255,255,.12);color:#fff;border:2px solid #8be02a;box-shadow:none;font-size:22px;padding:0;width:48px;height:48px;min-height:48px;border-radius:50%}
 #opp{font-size:17px;color:#9fe3ff;text-align:right}
-.alt{background:#2a6fd6;box-shadow:0 5px 0 #143a7a}
-.ghost{background:transparent;box-shadow:none;border:2px solid #f3f0e0aa;font-size:18px;padding:10px 30px;min-height:46px}
+.alt{background:#f4f4f0;color:#0c1406;box-shadow:0 5px 0 #000}
+.ghost{background:transparent;color:#f3f0e0;box-shadow:none;border:2px solid #f3f0e0aa;font-size:19px;padding:10px 30px;min-height:46px}
 .small{font-size:17px;padding:10px 26px;min-height:44px}
 .panel{justify-content:center;background:rgba(5,8,20,.95);overflow-y:auto}
-#duel h2,#over h2{font:400 clamp(40px,11vw,70px)/1 Creepster,cursive;margin:0;text-shadow:0 4px 0 #000}
+#duel h2,#over h2{font:400 clamp(40px,11vw,70px)/1 'Permanent Marker',cursive;margin:0;text-shadow:0 4px 0 #000}
 #duel h2{color:#9fe3ff}
 #over h2.win{color:#ffd84a}
 #dQR img{width:min(70vw,280px);image-rendering:pixelated;border-radius:10px;display:block}
@@ -47,20 +50,20 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #dManual summary{cursor:pointer;opacity:.8;min-height:44px;display:flex;align-items:center}
 #dManual label{display:block;margin-top:8px;font-size:14px;opacity:.8}
 #dManual textarea{width:100%;font:16px monospace;border-radius:8px;border:0;padding:8px;margin:4px 0 8px}
-#cd{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:400 min(40vw,220px)/1 Creepster,cursive;color:#ffd84a;text-shadow:0 0 30px rgba(255,200,60,.6),0 6px 0 #000;pointer-events:none}
+#cd{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:400 min(40vw,220px)/1 'Permanent Marker',cursive;color:#ffd84a;text-shadow:0 0 30px rgba(255,200,60,.6),0 6px 0 #000;pointer-events:none}
 #cd.hide{display:none}
 #cine{position:fixed;inset:0;z-index:40;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .35s}
 #cine.hide{display:none}
 #cine.fade{opacity:0}
 #cineV{width:100%;height:100%;object-fit:contain}
-#cineCap{position:absolute;top:14%;left:0;right:0;text-align:center;font:400 clamp(44px,12vw,78px)/1.05 Creepster,cursive;color:#ffd84a;text-shadow:0 0 24px rgba(255,200,60,.6),0 5px 0 #000;pointer-events:none}
+#cineCap{position:absolute;top:14%;left:0;right:0;text-align:center;font:400 clamp(44px,12vw,78px)/1.05 'Permanent Marker',cursive;color:#ffd84a;text-shadow:0 0 24px rgba(255,200,60,.6),0 5px 0 #000;pointer-events:none}
 #enterBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:max(110px,calc(env(safe-area-inset-bottom) + 90px));z-index:5;background:#2a7fd2;box-shadow:0 5px 0 #144a80;animation:pulse .8s infinite alternate}
 #enterBtn.hide{display:none}
 @keyframes pulse{to{transform:translateX(-50%) scale(1.08)}}
-#cineSkip{position:absolute;right:16px;bottom:max(18px,env(safe-area-inset-bottom));font-size:16px;padding:8px 20px;min-height:44px;background:rgba(0,0,0,.4)}
+#cineSkip{position:absolute;right:16px;bottom:max(18px,env(safe-area-inset-bottom));font-size:16px;padding:8px 20px;min-height:44px;background:rgba(0,0,0,.4);color:#fff;border:2px solid #fff;box-shadow:none}
 #total{font-size:16px;color:#ffd84a}
 #power{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 76px);left:12px;right:12px;text-align:center;font-weight:800;font-size:16px;color:#9fe3ff;text-shadow:0 2px 6px #000;pointer-events:none}
-#turn{position:fixed;top:16%;left:0;right:0;text-align:center;font:400 clamp(30px,8vw,48px)/1 Creepster,cursive;color:#ffd84a;text-shadow:0 0 18px rgba(255,200,60,.6),0 4px 0 #000;pointer-events:none}
+#turn{position:fixed;top:16%;left:0;right:0;text-align:center;font:400 clamp(30px,8vw,48px)/1 'Permanent Marker',cursive;color:#ffd84a;text-shadow:0 0 18px rgba(255,200,60,.6),0 4px 0 #000;pointer-events:none}
 #nail{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 48px);left:0;right:0;text-align:center;font-weight:800;font-size:18px;color:#ffd84a;text-shadow:0 2px 6px #000;pointer-events:none}
 </style>
 </head>
@@ -73,16 +76,16 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 
 <div id="intro" class="ov">
   <div class="watch">00:00</div>
-  <h1>Zonbi Run</h1>
-  <p>Il est minuit dans la forêt… et quelque chose te suit.</p>
+  <h1 class="logo"><span>ZOMBIE</span><span>LAVIL</span></h1>
+  <p>Il est minuit en ville… et quelque chose te suit.</p>
   <div id="mapSel">
     <button id="mapPrev" class="arrowBtn" aria-label="Map précédente">◀</button>
     <div><div id="mapName"></div><div id="mapSub"></div></div>
     <button id="mapNext" class="arrowBtn" aria-label="Map suivante">▶</button>
   </div>
-  <button id="go">Courir !</button>
+  <button id="go">JOUER</button>
   <button id="duelBtn" class="alt">Duel 1v1</button>
-  <p class="help">Glisse le doigt ← → pour changer de voie, ↑ pour sauter, ↓ pour te baisser. Sur ordinateur, utilise les flèches. Attention aux peaux de banane, aux clous et aux autres zonbis ! Ramasse les pavés, les coffres, l'arc (touche l'écran pour tirer). Quand tu passes à côté d'un tap-tap, appuie sur « Entrer » (touche Entrée sur ordinateur) pour monter dedans ! Aux virages, glisse du côté de la flèche !</p>
+  <p class="help">Glisse le doigt ← → pour changer de voie, ↑ pour sauter, ↓ pour te baisser. Sur ordinateur, utilise les flèches. Attention aux peaux de banane, aux clous, aux bus et aux autres zonbis ! Ramasse les pavés, les coffres, l'arc (touche l'écran pour tirer). Saute sur les toits des bus. Quand tu passes à côté d'un tap-tap, glisse vers lui pour monter dedans !</p>
 </div>
 
 <div id="over" class="ov hide">

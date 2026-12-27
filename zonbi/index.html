@@ -60,7 +60,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #cineSkip{position:absolute;right:16px;bottom:max(18px,env(safe-area-inset-bottom));font-size:16px;padding:8px 20px;min-height:44px;background:rgba(0,0,0,.4)}
 #total{font-size:16px;color:#ffd84a}
 #power{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 76px);left:12px;right:12px;text-align:center;font-weight:800;font-size:16px;color:#9fe3ff;text-shadow:0 2px 6px #000;pointer-events:none}
-#turn{position:fixed;top:34%;left:0;right:0;text-align:center;font:400 clamp(40px,10vw,64px)/1 Creepster,cursive;color:#ffd84a;text-shadow:0 0 18px rgba(255,200,60,.6),0 4px 0 #000;pointer-events:none}
+#turn{position:fixed;top:16%;left:0;right:0;text-align:center;font:400 clamp(30px,8vw,48px)/1 Creepster,cursive;color:#ffd84a;text-shadow:0 0 18px rgba(255,200,60,.6),0 4px 0 #000;pointer-events:none}
 #nail{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 48px);left:0;right:0;text-align:center;font-weight:800;font-size:18px;color:#ffd84a;text-shadow:0 2px 6px #000;pointer-events:none}
 </style>
 </head>
@@ -171,7 +171,7 @@ moonLight.shadow.bias = -.0015; moonLight.shadow.normalBias = .04;
 scene.add(moonLight.target);
 
 // Curved road: every material bends the world ahead of the boy to the left or right
-const curveU = { value: 0 };
+const curveU = { value: 0 }, hillU = { value: 0 };
 function bend(obj) {
   obj.traverse(o => {
     const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
@@ -179,12 +179,12 @@ function bend(obj) {
       if (m.userData.bent || m.fog === false) continue; // the sky stays put
       m.userData.bent = true;
       m.onBeforeCompile = sh => {
-        sh.uniforms.uCurve = curveU;
-        sh.vertexShader = 'uniform float uCurve;\n' + sh.vertexShader.replace('#include <project_vertex>', `
+        sh.uniforms.uCurve = curveU; sh.uniforms.uHill = hillU;
+        sh.vertexShader = 'uniform float uCurve;\nuniform float uHill;\n' + sh.vertexShader.replace('#include <project_vertex>', `
           vec4 mvPosition = modelMatrix * vec4( transformed, 1.0 );
           float cz = min( mvPosition.z, 0.0 );
           mvPosition.x += uCurve * cz * cz;
-          mvPosition.y -= 0.0006 * cz * cz;
+          mvPosition.y -= (0.0006 - uHill) * cz * cz;
           mvPosition = viewMatrix * mvPosition;
           gl_Position = projectionMatrix * mvPosition;`);
       };
@@ -192,7 +192,7 @@ function bend(obj) {
     }
   });
 }
-let curveTarget = 0, curveTimer = 3;
+let curveTarget = 0, curveTimer = 3, hillTarget = 0;
 
 // Glow on bright things (moon, eyes, lamps, coins) and a colour grade with a vignette
 let composer = null, bloom = null;
@@ -584,7 +584,7 @@ const easeIO = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
 function wrapA(a) { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; }
 function boyStyle(dt) {
   if (!boyPiv) return;
-  const P = boyPiv, air = py > .05 && wingT <= 0 && state === 'run' && rideT <= 0;
+  const P = boyPiv, air = py - gy > .05 && wingT <= 0 && state === 'run' && rideT <= 0;
   if (air) {
     jumpT += dt; const p = easeIO(Math.min(1, jumpT / .56)); // done just before he lands (about 0.66 s in the air)
     if (jumpStyle === 'flip') { P.rotation.x = -Math.PI * 2 * p; P.rotation.y = 0; P.rotation.z = 0; }
@@ -666,7 +666,7 @@ function boyMode() { // which Meshy clip fits what the boy is doing right now
   if (state === 'title') return 'idle';
   if (state === 'dead') return 'dead';
   if (sliding > 0) return 'slide';
-  if (py > .05) return 'jump';
+  if (py - gy > .05) return 'jump';
   if (stumbleT > 0) return 'stumble';
   fastOn = fastOn ? speed > 16 : speed > 17.5; // starts with a simple run, switches to Run Fast once the game gets quick
   return fastOn ? 'fast' : 'run';
@@ -698,8 +698,8 @@ function loadModels() {
     dressZombie(zom);
     obstacles.forEach(o => o.mesh && o.mesh.userData.z && dressZombie(o.mesh.userData.z));
   });
-  for (const n of ['moto', 'taptap2', 'brouette', 'planche', 'banane', 'coffre', 'tronc', 'tombe', 'ailes', 'arc', 'pap_house', 'pap_house2', 'pap_stall', 'pap_borlette', 'pap_pole'])
-    get(n, gl => { setTimeout(() => { if ((n === 'taptap2' || n === 'moto' || n.startsWith('pap_')) && MAP && MAP.id === 'ouest' && state === 'title') applyMap(MAPS.indexOf(MAP)); }, 0); toToon(gl.scene, n.startsWith('pap_') ? { m: .05, r: .85, env: .35 } : n === 'taptap2' || n === 'moto' ? { m: .35, r: .42, env: 1 } : n === 'coffre' || n === 'arc' ? { m: .2, r: .5, env: .8 } : {}); MODELS[n] = gl.scene; });
+  for (const n of ['moto', 'taptap2', 'brouette', 'planche', 'banane', 'coffre', 'tronc', 'tombe', 'ailes', 'arc', 'pap_house', 'pap_house2', 'pap_stall', 'pap_borlette', 'pap_pole', 'school_bus'])
+    get(n, gl => { setTimeout(() => { if ((n === 'taptap2' || n === 'moto' || n.startsWith('pap_')) && MAP && MAP.id === 'ouest' && state === 'title') applyMap(MAPS.indexOf(MAP)); }, 0); toToon(gl.scene, n.startsWith('pap_') ? { m: .05, r: .85, env: .35 } : n === 'taptap2' || n === 'moto' || n === 'school_bus' ? { m: .35, r: .42, env: 1 } : n === 'coffre' || n === 'arc' ? { m: .2, r: .5, env: .8 } : {}); MODELS[n] = gl.scene; });
 }
 new Promise(res => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js'; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); })
   .then(ok => ok && setTimeout(loadModels, 0));
@@ -838,6 +838,15 @@ let obstacles = [];
 function clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles = []; }
 function spawnRow(z) {
   const lanes = [0, 1, 2].sort(() => rng() - .5);
+  const busy = lanes.filter(l => dist < laneBusy[l]);
+  if (busy.length) { // buses in the way: only small things in the other lanes, and coins
+    const free = lanes.filter(l => !busy.includes(l));
+    free.forEach((l, i) => { // only one lane may get something he cannot jump over
+      const q = rng(), kinds = i === 0 && free.length > 1 ? ['block', 'log', 'barrow', 'runner'] : ['log', 'barrow'];
+      if (q < .45) addObstacle(kinds[Math.floor(rng() * kinds.length)], l, z); else if (q < .8) coinLine(l, z, 5, 1);
+    });
+    return;
+  }
   const r = rng();
   // Near nails (or with a nail in the foot) the row stays easy: one obstacle, never a row that forces a jump
   const calmNow = calm > 0 || nailT > 0;
@@ -876,6 +885,81 @@ function addObstacle(type, lane, z, full) {
   bend(mesh);
   mesh.position.set(LANES[lane], 0, z);
   obstacles.push({ type, lane, mesh, done: false, kill: false, full: !!full, len: LEN[type] || 1, vz: type === 'runner' ? 7 : 0 });
+}
+// School buses: parked in a line (climb the ramp, run along the roofs, jump from one to the next)
+// or driving straight at the boy with their lights on
+const BUS_TOP = 3.05, BUS_LEN = 9.6;
+LEN.bus = BUS_LEN; LEN.ramp = 4.4;
+const busYellow = lam(0xf0a818), busBlack = lam(0x1a1a1a), busRoof = lam(0xe9e2cc), busGlass = new THREE.MeshLambertMaterial({ color: 0x1d2836, emissive: 0x0a1018 });
+function makeBus(moving) {
+  const g = new THREE.Group();
+  if (MODELS.school_bus) { // the Meshy bus, length fitted, roof brought to the height he runs on
+    const m = fit(MODELS.school_bus, BUS_LEN, 'z', Math.PI / 2), h = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).y;
+    m.scale.y *= BUS_TOP / h; g.add(m);
+  }
+  else { // simple stand-in until the model has loaded
+    const b = box(2.1, 2.3, 7.4, 0xf0a818); b.position.set(0, 1.75, -.9); g.add(b);
+    const hood = box(1.9, 1.1, 2.0, 0xf0a818); hood.position.set(0, 1.15, 3.7); g.add(hood);
+    const r = box(2.12, .14, 7.4, 0xe9e2cc); r.position.set(0, 2.96, -.9); g.add(r);
+    for (const y of [1.25, 1.55]) { const st = box(2.14, .07, 7.42, 0x1a1a1a); st.position.set(0, y, -.9); g.add(st); }
+    const w = box(2.13, .6, 6.6, 0x1d2836); w.position.set(0, 2.3, -1.1); g.add(w);
+    const ws = box(1.9, .7, .05, 0x1d2836); ws.position.set(0, 2.35, 2.72); g.add(ws);
+    for (const x of [-1, 1]) for (const z of [3.4, -3.3]) { const wh = new THREE.Mesh(wheelG, darkM); wh.rotation.z = Math.PI / 2; wh.scale.set(1.15, 1, 1.15); wh.position.set(x, .48, z); g.add(wh); }
+  }
+  // headlights (on the driving ones) and stop lights on top
+  for (const x of [-.62, .62]) { const l = new THREE.Mesh(new THREE.CircleGeometry(.16, 10), new THREE.MeshBasicMaterial({ color: moving ? 0xfff4c0 : 0x77705a })); l.position.set(x, 1.05, BUS_LEN / 2 + .02); g.add(l); }
+  if (moving) {
+    // no real light here: adding one would make every material recompile (a freeze on phones); a glowing pool on the road instead
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(2.2, 18), new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: .22, depthWrite: false })); pool.rotation.x = -Math.PI / 2; pool.scale.y = 2; pool.position.set(0, .03, BUS_LEN / 2 + 4); g.add(pool); g.userData.hl = pool;
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(1.6, 9, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: .09, depthWrite: false, side: THREE.DoubleSide }));
+    beam.rotation.x = -Math.PI / 2; beam.position.set(0, .9, BUS_LEN / 2 + 4.5); g.add(beam);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+function makeRamp() { // wooden boards up to the roof of the first bus
+  const g = new THREE.Group(), L = LEN.ramp, a = Math.atan2(BUS_TOP, L), d = Math.hypot(L, BUS_TOP);
+  const pl = new THREE.Mesh(new THREE.BoxGeometry(1.9, .14, d), lam(0x8a6038)); pl.rotation.x = a; pl.position.set(0, BUS_TOP / 2 - .05, 0); g.add(pl);
+  for (let i = 0; i < 9; i++) { const sl = box(1.94, .05, .1, 0x5a3c22); sl.position.set(0, (i + .5) / 9 * BUS_TOP + .05, L / 2 - (i + .5) / 9 * L); g.add(sl); }
+  for (const x of [-.9, .9]) { const leg = box(.12, BUS_TOP, .12, 0x3a2818); leg.position.set(x, BUS_TOP / 2, -L / 2 + .1); g.add(leg); }
+  return g;
+}
+function floorAt() { // what is under his feet: road, a ramp, or a bus roof
+  let f = 0;
+  for (const o of obstacles) {
+    if ((o.type !== 'bus' && o.type !== 'ramp') || o.kill || Math.abs(boy.position.x - LANES[o.lane]) > .95) continue;
+    const z = o.mesh.position.z, h = o.len / 2;
+    if (z - h > .25 || z + h < -.25) continue;
+    if (o.type === 'ramp') f = Math.max(f, BUS_TOP * Math.min(1, Math.max(0, (z + h) / o.len)));
+    else if (py >= BUS_TOP - .5) f = Math.max(f, BUS_TOP);
+  }
+  return f;
+}
+function addBus(lane, z, vz) {
+  const mesh = makeBus(!!vz); bend(mesh); mesh.position.set(LANES[lane], 0, z); scene.add(mesh);
+  obstacles.push({ type: 'bus', lane, mesh, done: false, kill: false, full: false, len: BUS_LEN, vz: vz || 0 });
+}
+function spawnBuses(z) {
+  const r = window.zrBusMode ?? rng(), lanes = [0, 1, 2].sort(() => rng() - .5);
+  if (r < .35) { // one bus coming at him, in a lane with nothing else in it
+    const ln = rng() < .5 && dist >= laneBusy[lane] ? lane : lanes.find(l => dist >= laneBusy[l]); // often right in his lane
+    if (ln == null) return spawnRow(z);
+    addBus(ln, z - BUS_LEN / 2, 9 + rng() * 5); laneBusy[ln] = dist + 70;
+    return;
+  }
+  // a line of 2 to 4 parked buses with gaps to jump, a ramp at the front; sometimes a second line beside it
+  const rows = r < .7 ? 1 : 2;
+  for (let k = 0; k < rows; k++) {
+    const ln = lanes[k], n = 2 + Math.floor(rng() * 3), gap = Math.max(4, speed * (.28 + rng() * .1)); // wide enough that he must jump
+    let zz = z;
+    if (k === 0 || rng() < .5) { const rp = makeRamp(); bend(rp); rp.position.set(LANES[ln], 0, zz + LEN.ramp / 2); scene.add(rp); obstacles.push({ type: 'ramp', lane: ln, mesh: rp, done: false, kill: false, full: false, len: LEN.ramp, vz: 0 }); }
+    for (let i = 0; i < n; i++) {
+      addBus(ln, zz - BUS_LEN / 2, 0);
+      coinLine(ln, zz - 1.5, 5, BUS_TOP + 1);
+      zz -= BUS_LEN + gap;
+    }
+    laneBusy[ln] = dist + (z - zz) + 8;
+  }
 }
 // Real turns: the road ends at a rock wall and goes on to the left or right
 const sideTex = pathT.clone(); sideTex.needsUpdate = true; sideTex.repeat.set(4, 1);
@@ -954,6 +1038,7 @@ let state = 'title', speed = 0, elapsed = 0, dist = 0, sinceRow = 0, nailT = 0, 
 let rideT = 0, rideCar = null;
 let coinsRun = 0, totalCoins = 0, bowT = 0, shots = 0, wingT = 0, graceT = 0, calm = 0, lastFull = false;
 let coins = [], arrows = [], debris = [], flyCoins = [];
+let nextBusAt = 90, gy = 0, camGy = 0, lastLane = 1; const laneBusy = [0, 0, 0];
 let nextTurnAt = 160, turnAnim = 0, turnDir = 0, preP = 0, turnP0 = 0;
 const ease = p => p * p * (3 - 2 * p);
 // Seeded random for the road, so both duel players get the same obstacles
@@ -980,7 +1065,7 @@ function resetWorld() {
   for (const f of flyCoins) scene.remove(f.m);
   coins = []; arrows = []; debris = []; flyCoins = [];
   coinsRun = 0; bowT = 0; shots = 0; wingT = 0; endRide(); graceT = 0; calm = 0; lastFull = false;
-  nextTurnAt = 160; turnAnim = 0; preP = 0;
+  nextTurnAt = 160; turnAnim = 0; preP = 0; nextBusAt = 90; gy = 0; camGy = 0; laneBusy.fill(0);
   lane = 1; py = 0; vy = 0; sliding = 0; danger = 0; shake = 0; nailT = 0; holeT = 0;
   speed = 0; elapsed = 0; dist = 0; sinceRow = 0;
   boy.position.set(0, 0, 0); boy.rotation.set(0, 0, 0); body.scale.set(1, 1, 1); body.rotation.set(0, 0, 0);
@@ -1023,6 +1108,7 @@ const MSG = {
   banana: 'Tu as glissé sur une peau de banane !',
   jump: 'Impossible de sauter avec un clou dans le pied !',
   runner: "Un autre zonbi t'a bloqué !",
+  bus: "Le bus t'a écrasé !",
   turn: 'Tu as raté le virage !'
 };
 function caught(reason) {
@@ -1095,7 +1181,7 @@ $('cineSkip').addEventListener('click', e => { e.stopPropagation(); cineDone && 
 
 /* ---------- Riding a tap-tap: pass beside a parked one and press Entrer ---------- */
 function vanBeside() {
-  if (state !== 'run' || rideT > 0 || py > .05) return null;
+  if (state !== 'run' || rideT > 0 || py - gy > .05) return null;
   return obstacles.find(o => o.type === 'van' && !o.kill && Math.abs(o.lane - lane) === 1 && o.mesh.position.z > -4 && o.mesh.position.z < 2.4) || null;
 }
 function enterVan() {
@@ -1112,7 +1198,7 @@ function endRide() {
   rideT = 0; body.visible = true; boyShadow.visible = true;
   if (rideCar) rideCar.visible = false;
 }
-window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
+window.zrObs = () => obstacles; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
 $('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
 $('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
@@ -1122,13 +1208,14 @@ function input(dir) {
     const j = obstacles.find(o => o.type === 'turn' && !o.turned && !o.kill && o.mesh.position.z > -turnWin());
     if (j && (dir === 'left' ? -1 : 1) === j.dir) { j.turned = true; return; }
   }
+  lastLane = lane;
   if (dir === 'left') lane = Math.max(0, lane - 1);
   if (dir === 'right') lane = Math.min(2, lane + 1);
-  if (dir === 'up' && py <= 0.01) {
+  if (dir === 'up' && py - gy <= 0.01) {
     if (nailT > 0) return caught('jump');
     vy = 10; sliding = 0; startJump();
   }
-  if (dir === 'down' && wingT <= 0) { sliding = .75; if (py > 0) vy = -14; }
+  if (dir === 'down' && wingT <= 0) { sliding = .75; if (py > gy) vy = -14; }
 }
 
 addEventListener('keydown', e => {
@@ -1923,7 +2010,7 @@ function fxFrame(dt, t, running) {
   moonLight.position.set(boy.position.x - 10, 20, boy.position.z - 12); moonLight.target.position.set(boy.position.x, 0, boy.position.z - 3);
   // particles
   const k = FX.lite ? 2 : 1;
-  if (running && py < .05 && rideT <= 0 && (FX.dustT -= dt) < 0) {
+  if (running && py - gy < .05 && rideT <= 0 && (FX.dustT -= dt) < 0) {
     FX.dustT = .07 * k;
     puff(boy.position.x + (Math.random() - .5) * .4, .15, boy.position.z + .2, { life: .6, size: .35, grow: 1.1, alpha: .35, color: 0x8a7a66, v: new THREE.Vector3((Math.random() - .5) * .8, .6, .5) });
   }
@@ -1973,17 +2060,21 @@ function tick() {
     const gap = Math.max(11, speed * .95);
     if (sinceRow >= gap) {
       sinceRow = 0;
-      if (dist >= nextTurnAt) { nextTurnAt = dist + 260 + rng() * 200; spawnTurn(-95); }
+      if (dist >= nextBusAt) { nextBusAt = dist + 110 + rng() * 110; spawnBuses(-95); }
       else spawnRow(-95);
     }
 
     // Boy movement
     boy.position.x += (LANES[lane] - boy.position.x) * Math.min(1, dt * 14);
-    if (wingT > 0) { // flying like an angel
+    if (wingT > 0) { gy = 0; // flying like an angel
       wingT = Math.max(0, wingT - dt);
       py += (3.6 - py) * Math.min(1, dt * 3); vy = 0; sliding = 0;
       if (wingT === 0) graceT = 1.5;
-    } else if (py > 0 || vy > 0) { vy -= 30 * dt; py = Math.max(0, py + vy * dt); if (py === 0) vy = 0; }
+    } else {
+      gy = floorAt();
+      if (py > gy + .001 || vy > 0) { vy -= 30 * dt; py = Math.max(gy, py + vy * dt); if (py === gy) vy = 0; }
+      else { py = gy; vy = 0; } // walking up a ramp, or along a roof
+    }
     graceT = Math.max(0, graceT - dt);
     if (bowT > 0) { bowT = Math.max(0, bowT - dt); if (bowT === 0) shots = 0; }
     const flying = wingT > 0 || py > 2.5;
@@ -1995,9 +2086,20 @@ function tick() {
     // Collisions
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const o = obstacles[i], step = dz + o.vz * dt, z = o.mesh.position.z += step, half = o.len / 2 + .3;
-      if (o.vz) { const r = o.mesh.userData.z; r.position.y = (r.userData.dressed ? .45 : .15) + Math.sin(t * 2.5 + i) * .12; r.rotation.z = Math.sin(t * 1.6 + i) * .04; r.rotation.x = -.08; } // other zonbis glide, floating above the road
+      if (o.vz && o.type === 'runner') { const r = o.mesh.userData.z; r.position.y = (r.userData.dressed ? .45 : .15) + Math.sin(t * 2.5 + i) * .12; r.rotation.z = Math.sin(t * 1.6 + i) * .04; r.rotation.x = -.08; } // other zonbis glide, floating above the road
       if (o.mesh.userData.spin) o.mesh.userData.spin.rotation.y += dt * 3;
-      if (o.type === 'turn') {
+      if (o.type === 'bus' || o.type === 'ramp') {
+        if (o.type === 'bus' && o.vz) { // driving: whatever stands in its lane is knocked away
+          const hl = o.mesh.userData.hl; if (hl) hl.material.opacity = .2 + Math.sin(t * 20) * .04;
+          for (const q of obstacles) if (q !== o && !q.kill && q.lane === o.lane && q.type !== 'bus' && q.type !== 'ramp' && Math.abs(q.mesh.position.z - z) < o.len / 2 + .5) { if (SHOOTABLE[q.type]) explode(q); else q.kill = true; }
+        }
+        const front = z + o.len / 2, back = z - o.len / 2, inLane = Math.abs(boy.position.x - LANES[o.lane]) < .95;
+        if (o.type === 'bus' && !o.done && inLane && front > -.3 && back < .3 && py < BUS_TOP - .45 && wingT <= 0 && (graceT <= 0 || window.zrBusTest)) {
+          if (rideT > 0) { o.kill = true; shake = .3; } // the tap-tap knocks it away
+          else if (front - step <= -.3 + .01 || o.vz) { o.done = true; caught('bus'); break; } // straight into the front
+          else if (!(o.brushT > t)) { o.brushT = t + .7; lane = lastLane; stumble(); if (state === 'dead') break; } // brushed its side: bounced back
+        }
+      } else if (o.type === 'turn') {
         if (!o.turned && (wingT > 0 || rideT > 0) && z > -12) o.turned = true; // with wings he turns by himself
         if (o.turned && z > -.3) { o.kill = true; turnAnim = 1; turnDir = o.dir; turnP0 = preP; preP = 0; }
         else if (!o.turned && z > .6) { caught('turn'); break; }
@@ -2063,6 +2165,8 @@ function tick() {
     if (rideT > 0) pw.push(`Tap-tap : ${Math.ceil(rideT)} s`);
     $('power').textContent = pw.join(' · ');
     const j = obstacles.find(o => o.type === 'turn' && !o.kill);
+    const onc = state === 'run' && obstacles.find(o => o.type === 'bus' && o.vz && !o.done && o.lane === lane && o.mesh.position.z > -70 && o.mesh.position.z < 0);
+    if (onc) $('turn').textContent = 'Attention, bus ! ← →'; else
     $('turn').textContent = state !== 'dead' && j && !j.turned && j.mesh.position.z > -turnWin() ? (j.dir < 0 ? '← Tourne !' : 'Tourne ! →') : '';
     $('coins').textContent = coinsRun + ' pavé' + (coinsRun > 1 ? 's' : '');
     if (duel.inGame) { // share my distance with the other phone
@@ -2123,9 +2227,9 @@ function tick() {
   }
   stumbleT = Math.max(0, stumbleT - dt);
   if (boyMix) boyAnim(dt, boyMode());
-  lamp.position.set(boy.position.x, 2.4, boy.position.z - 1);
-  boyShadow.position.set(boy.position.x, .04, boy.position.z);
-  boyShadow.scale.set(1.3 / (1 + py * .35), 1, 1.1 / (1 + py * .35)); boyShadow.material.opacity = .55 / (1 + py * .3);
+  lamp.position.set(boy.position.x, gy + 2.4, boy.position.z - 1);
+  const hg = py - gy; boyShadow.position.set(boy.position.x, gy + .04, boy.position.z);
+  boyShadow.scale.set(1.3 / (1 + hg * .35), 1, 1.1 / (1 + hg * .35)); boyShadow.material.opacity = .55 / (1 + hg * .3);
   waveSheet(t * (running ? 1 : .4)); waveRobe(t * (running ? 1 : .4));
 
   // Zombie
@@ -2148,8 +2252,9 @@ function tick() {
     look.lerpVectors(lookTitle, lookRun, k);
     if (swingT >= 1) state = 'run';
   } else if (state !== 'title') {
-    camera.position.set(boy.position.x * .55, camRun.y + py * .3, camRun.z);
-    look.set(boy.position.x * .7, lookRun.y + py * .6, lookRun.z);
+    camGy += (gy - camGy) * Math.min(1, dt * 4);
+    camera.position.set(boy.position.x * .55, camRun.y + camGy * .85 + (py - camGy) * .3, camRun.z);
+    look.set(boy.position.x * .7, lookRun.y + camGy * .8 + (py - camGy) * .6, lookRun.z);
   }
   // Turns: the camera swings round the boy, half before the corner and half after, and the boy turns with it
   let turnA = 0;
@@ -2182,10 +2287,13 @@ function tick() {
     if (curveTimer <= 0) {
       curveTimer = 4 + Math.random() * 5;
       curveTarget = Math.random() < .25 ? 0 : (Math.random() < .5 ? -1 : 1) * (.0015 + Math.random() * .0025);
+      hillTarget = Math.random() < .4 ? 0 : (Math.random() - .5) * .0016; // the road swells up or dips away now and then
     }
   } else if (state === 'title') curveTarget = 0;
   if (obstacles.some(o => o.type === 'turn')) curveTarget = 0; // straight road up to a turn
   curveU.value += (curveTarget - curveU.value) * Math.min(1, dt * .6);
+  if (state === 'title') hillTarget = 0;
+  hillU.value += (hillTarget - hillU.value) * Math.min(1, dt * .4);
   camera.rotation.z -= curveU.value * 15; // lean into the bend
 
   $('vig').style.opacity = state === 'dead' ? 1 : danger > 0 || nailT > 0 ? .7 : 0;

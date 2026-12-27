@@ -531,7 +531,10 @@ function dressBoy(gl) {
   const root = gl.scene; toToon(root);
   procBoy.forEach(o => o.visible = false);
   root.rotation.y = Math.PI;
-  const w = new THREE.Group(); w.add(root); w.scale.setScalar(2.15 / 1.9); body.add(w);
+  // a pivot at the hips, so flips and spins turn around his middle and not his feet
+  const piv = new THREE.Group(); piv.position.y = HIP; body.add(piv); boyPiv = piv;
+  const w = new THREE.Group(); w.add(root); w.scale.setScalar(2.15 / 1.9); w.position.y = -HIP; piv.add(w);
+  root.traverse(o => { const m = o.isBone && o.name.match(/(LeftUpLeg|LeftLeg|LeftFoot|RightUpLeg|RightLeg|RightFoot|Spine)$/); if (m) BONES[m[1]] = { b: o, rest: o.quaternion.clone() }; });
   boyMix = new THREE.AnimationMixer(root);
   const U = THREE.AnimationUtils, clips = {};
   for (const c of gl.animations) {
@@ -555,6 +558,51 @@ function dressBoy(gl) {
   boyAct[boyCur].play();
 }
 let stumbleT = 0, fastOn = false;
+// Style on top of the Meshy clips: tricks in the air, squash and stretch, hopping on one foot
+const HIP = 1.1, BONES = {}, HOP = { lift: [-.45, -2, .4], plant: [-.1, -.3] };
+let boyPiv = null, jumpStyle = 'tuck', jumpT = 0, jumpDir = 1, wasAir = false, hopW = 0, hopPh = 0, landT = 0;
+const qx = new THREE.Quaternion(), qt = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0);
+function bonePose(key, ang, w) { const B = BONES[key]; if (!B || w <= 0) return; qt.copy(B.rest).multiply(qx.setFromAxisAngle(AX, ang)); B.b.quaternion.slerp(qt, w); }
+function startJump() {
+  const r = Math.random(); jumpStyle = r < .38 ? 'flip' : r < .64 ? 'spin' : 'tuck'; jumpDir = Math.random() < .5 ? -1 : 1; jumpT = 0;
+  if (boyPiv) boyPiv.scale.set(.9, 1.15, .9); // stretched as he pushes off
+}
+const easeIO = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+function wrapA(a) { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; }
+function boyStyle(dt) {
+  if (!boyPiv) return;
+  const P = boyPiv, air = py > .05 && wingT <= 0 && state === 'run' && rideT <= 0;
+  if (air) {
+    jumpT += dt; const p = easeIO(Math.min(1, jumpT / .56)); // done just before he lands (about 0.66 s in the air)
+    if (jumpStyle === 'flip') { P.rotation.x = -Math.PI * 2 * p; P.rotation.y = 0; P.rotation.z = 0; }
+    else if (jumpStyle === 'spin') { P.rotation.y = Math.PI * 2 * p * jumpDir; P.rotation.x = -.2 * Math.sin(p * Math.PI); P.rotation.z = 0; }
+    else { const k = Math.sin(Math.min(1, jumpT / .62) * Math.PI); P.rotation.x = -.35 * k; P.rotation.z = .25 * k * jumpDir; P.rotation.y = 0; }
+  } else {
+    if (wasAir && state === 'run') { // landing: squash, dust, and take the shortest way back upright
+      P.rotation.x = wrapA(P.rotation.x); P.rotation.y = wrapA(P.rotation.y);
+      P.scale.set(1.15, .8, 1.15); landT = .15;
+      for (let i = 0; i < 7; i++) puff(boy.position.x + rnd(-.3, .3), .12, boy.position.z + rnd(-.2, .3), { life: .55, size: .35, grow: 1.3, alpha: .3, color: 0x7a7468, v: new THREE.Vector3(rnd(-1.4, 1.4), rnd(.3, .9), rnd(-.3, .8)) });
+    }
+    const k = Math.min(1, dt * 14);
+    P.rotation.x -= P.rotation.x * k; P.rotation.y -= P.rotation.y * k; P.rotation.z -= P.rotation.z * k;
+  }
+  wasAir = air;
+  const sk = Math.min(1, dt * 10); P.scale.x += (1 - P.scale.x) * sk; P.scale.y += (1 - P.scale.y) * sk; P.scale.z += (1 - P.scale.z) * sk;
+  // Hopping on one foot: a nail in the foot, or the zombie right behind him
+  const hop = state === 'run' && rideT <= 0 && !air && sliding <= 0 && stumbleT <= 0 && (nailT > 0 || danger > 0);
+  hopW += ((hop ? 1 : 0) - hopW) * Math.min(1, dt * 8);
+  let lift = 0;
+  if (hopW > .01) {
+    hopPh += dt * (nailT > 0 ? 9 : 11.5);
+    const s = Math.sin(hopPh), up = Math.max(0, s);
+    bonePose('RightUpLeg', HOP.lift[0], hopW); bonePose('RightLeg', HOP.lift[1], hopW); bonePose('RightFoot', HOP.lift[2], hopW); // the hurt foot held up
+    bonePose('LeftUpLeg', HOP.plant[0] + .3 * Math.cos(hopPh), hopW); bonePose('LeftLeg', HOP.plant[1] - .55 * (1 - up), hopW); // the other leg does all the work
+    bonePose('Spine', .22, hopW * .8);
+    lift = up * .32 * hopW;
+    P.rotation.z += (Math.cos(hopPh) * .1 * hopW - P.rotation.z) * Math.min(1, dt * 10);
+  }
+  P.position.y = HIP + lift;
+}
 function boyMode() { // which Meshy clip fits what the boy is doing right now
   if (state === 'title') return 'idle';
   if (state === 'dead') return 'dead';
@@ -575,6 +623,7 @@ function boyAnim(dt, mode) {
   const sc = { run: Math.min(1.3, Math.max(.9, speed / 13)), fast: Math.min(2.2, Math.max(.9, speed / 19)), jump: 1, slide: 1.1, stumble: 1.4, dead: 1, idle: 1 }[mode];
   boyAct[mode].timeScale = sc;
   boyMix.update(dt);
+  boyStyle(dt);
 }
 function loadModels() {
   const L = new THREE.GLTFLoader();
@@ -1003,7 +1052,7 @@ function endRide() {
   rideT = 0; body.visible = true; boyShadow.visible = true;
   if (rideCar) rideCar.visible = false;
 }
-window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length }); // for testing in the console
+window.zrHop = HOP; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), js: jumpStyle }); // for testing in the console
 $('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
 $('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
@@ -1017,7 +1066,7 @@ function input(dir) {
   if (dir === 'right') lane = Math.min(2, lane + 1);
   if (dir === 'up' && py <= 0.01) {
     if (nailT > 0) return caught('jump');
-    vy = 10; sliding = 0;
+    vy = 10; sliding = 0; startJump();
   }
   if (dir === 'down' && wingT <= 0) { sliding = .75; if (py > 0) vy = -14; }
 }

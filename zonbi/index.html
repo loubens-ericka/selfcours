@@ -142,7 +142,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 document.body.prepend(renderer.domElement);
 
-const SKY = 0x0a1330;
+const SKY = 0x070e26;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(SKY, 16, 80);
@@ -155,13 +155,13 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
-scene.add(new THREE.HemisphereLight(0x6a84d0, 0x0c1410, 0.62));
-const moonLight = new THREE.DirectionalLight(0xb4ccff, 0.75);
+scene.add(new THREE.HemisphereLight(0x5a70b8, 0x0a100c, 0.45)); // dark night: the boy's lamp lights the characters
+const moonLight = new THREE.DirectionalLight(0xa8c0ff, 0.6);
 moonLight.position.set(-10, 20, -10);
 scene.add(moonLight);
-const backLight = new THREE.DirectionalLight(0x8a7cff, 0.38); // lights the side the camera sees
+const backLight = new THREE.DirectionalLight(0x7a6cff, 0.3); // lights the side the camera sees
 backLight.position.set(6, 9, 14); scene.add(backLight);
-const lamp = new THREE.PointLight(0xffc77a, 1.0, 12, 2);
+const lamp = new THREE.PointLight(0xffc77a, 1.7, 11, 2);
 scene.add(lamp);
 
 // Curved road: every material bends the world ahead of the boy to the left or right
@@ -504,18 +504,47 @@ function dressBoy(gl) {
   root.rotation.y = Math.PI;
   const w = new THREE.Group(); w.add(root); w.scale.setScalar(2.15 / 1.9); body.add(w);
   boyMix = new THREE.AnimationMixer(root);
+  const U = THREE.AnimationUtils, clips = {};
   for (const c of gl.animations) {
-    for (const tr of c.tracks) if (/Hips\.position$/.test(tr.name)) { // run on the spot: keep only the hips going up and down
+    for (const tr of c.tracks) if (/Hips\.position$/.test(tr.name)) { // animate on the spot: the game moves him, not the clip
       const v = tr.values; for (let i = 0; i < v.length; i += 3) { v[i] = v[0]; v[i + 2] = v[2]; }
     }
-    boyAct[/slide/i.test(c.name) ? 'slide' : 'run'] = boyMix.clipAction(c);
+    clips[c.name] = c;
   }
-  if (boyAct.slide) { boyAct.slide.setLoop(THREE.LoopOnce); boyAct.slide.clampWhenFinished = true; }
-  boyAct.run.play();
+  // The Meshy clips, cut to the part each game moment needs (times at 30 fps)
+  const parts = {
+    idle: clips.Idle, run: clips.Running, fast: clips.RunFast, slide: clips.slide_right,
+    jump: clips.Jump_Run && U.subclip(clips.Jump_Run, 'jump', 3, 22, 30),             // crouch, push off, tuck
+    stumble: clips.sliding_stumble && U.subclip(clips.sliding_stumble, 'stumble', 108, 156, 30), // trips and catches himself
+    dead: clips.Fall_Down && U.subclip(clips.Fall_Down, 'dead', 117, 140, 30)          // falls to the ground
+  };
+  for (const k in parts) if (parts[k]) {
+    const a = boyAct[k] = boyMix.clipAction(parts[k]);
+    if (k === 'jump' || k === 'slide' || k === 'stumble' || k === 'dead') { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; }
+  }
+  boyCur = boyAct.idle ? 'idle' : 'run';
+  boyAct[boyCur].play();
 }
-function boyAnim(dt, mode) { // plays the Meshy clips: Run Fast, and Slide Right while he slides
-  if (!boyAct[mode]) mode = 'run';
-  if (mode !== boyCur) { const a = boyAct[mode]; a.reset().play(); boyAct[boyCur].crossFadeTo(a, .12, false); boyCur = mode; }
+let stumbleT = 0, fastOn = false;
+function boyMode() { // which Meshy clip fits what the boy is doing right now
+  if (state === 'title') return 'idle';
+  if (state === 'dead') return 'dead';
+  if (sliding > 0) return 'slide';
+  if (py > .05) return 'jump';
+  if (stumbleT > 0) return 'stumble';
+  fastOn = fastOn ? speed > 16 : speed > 17.5; // starts with a simple run, switches to Run Fast once the game gets quick
+  return fastOn ? 'fast' : 'run';
+}
+function boyAnim(dt, mode) {
+  if (!boyAct[mode]) mode = boyAct.run ? 'run' : boyCur;
+  if (mode !== boyCur) {
+    const a = boyAct[mode], once = a.loop === THREE.LoopOnce;
+    a.reset().play();
+    boyAct[boyCur].crossFadeTo(a, mode === 'fast' || boyCur === 'fast' && mode === 'run' ? .4 : once ? .1 : .18, false);
+    boyCur = mode;
+  }
+  const sc = { run: Math.min(1.3, Math.max(.9, speed / 13)), fast: Math.min(2.2, Math.max(.9, speed / 19)), jump: 1, slide: 1.1, stumble: 1.4, dead: 1, idle: 1 }[mode];
+  boyAct[mode].timeScale = sc;
   boyMix.update(dt);
 }
 function loadModels() {
@@ -836,12 +865,12 @@ function start(seed) {
 function stumble() {
   shake = .5;
   if (danger > 0 || nailT > 0) return caught();
-  danger = 6; speed *= .8;
+  danger = 6; speed *= .8; stumbleT = .9;
 }
 function hole() { // a pothole slows him down; a second one soon after, or one with the zonbi right behind, and he is caught
   shake = .4;
   if (holeT > 0 || danger > 0 || nailT > 0) return caught('hole');
-  holeT = 6; danger = 6; speed *= .7;
+  holeT = 6; danger = 6; speed *= .7; stumbleT = .9;
 }
 function nail() {
   shake = .4;
@@ -944,7 +973,7 @@ function endRide() {
   rideT = 0; body.visible = true; boyShadow.visible = true;
   if (rideCar) rideCar.visible = false;
 }
-window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT }); // for testing in the console
+window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur }); // for testing in the console
 $('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
 $('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
@@ -1724,10 +1753,11 @@ function tick() {
     boy.position.y += Math.abs(Math.sin(phase)) * (py > 0 || sl || boyMix ? 0 : .08);
   } else if (state === 'dead') {
     deadT += dt;
-    body.rotation.x = Math.min(1.4, deadT * 4);
+    if (!boyMix) body.rotation.x = Math.min(1.4, deadT * 4); // the Meshy boy has his own fall
     boy.position.y = Math.max(0, boy.position.y - dt * 4);
   }
-  if (boyMix) boyAnim(state === 'dead' ? 0 : dt * (state === 'title' ? .5 : py > .05 ? .35 : Math.min(1.5, Math.max(.85, speed / 16))), sliding > 0 ? 'slide' : 'run'); // legs keep pace with the road, slow down in the air
+  stumbleT = Math.max(0, stumbleT - dt);
+  if (boyMix) boyAnim(dt, boyMode());
   lamp.position.set(boy.position.x, 2.4, boy.position.z - 1);
   boyShadow.position.set(boy.position.x, .04, boy.position.z);
   boyShadow.scale.set(1.3 / (1 + py * .35), 1, 1.1 / (1 + py * .35)); boyShadow.material.opacity = .55 / (1 + py * .3);

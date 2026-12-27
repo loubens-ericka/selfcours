@@ -927,11 +927,11 @@ function makeRamp() { // wooden boards up to the roof of the first bus
 function floorAt() { // what is under his feet: road, a ramp, or a bus roof
   let f = 0;
   for (const o of obstacles) {
-    if ((o.type !== 'bus' && o.type !== 'ramp') || o.kill || Math.abs(boy.position.x - LANES[o.lane]) > .95) continue;
+    if ((o.type !== 'bus' && o.type !== 'ramp') || o.kill || o.vz || Math.abs(boy.position.x - LANES[o.lane]) > 1.12) continue; // half a lane: no drop while switching between two roofs
     const z = o.mesh.position.z, h = o.len / 2;
     if (z - h > .25 || z + h < -.25) continue;
     if (o.type === 'ramp') f = Math.max(f, BUS_TOP * Math.min(1, Math.max(0, (z + h) / o.len)));
-    else if (py >= BUS_TOP - .5) f = Math.max(f, BUS_TOP);
+    else if (py >= BUS_TOP - .9) f = Math.max(f, BUS_TOP); // a short dip still lands him back on the roof
   }
   return f;
 }
@@ -950,7 +950,7 @@ function spawnBuses(z) {
   // a line of 2 to 4 parked buses with gaps to jump, a ramp at the front; sometimes a second line beside it
   const rows = r < .7 ? 1 : 2;
   for (let k = 0; k < rows; k++) {
-    const ln = lanes[k], n = 2 + Math.floor(rng() * 3), gap = Math.max(4, speed * (.28 + rng() * .1)); // wide enough that he must jump
+    const ln = lanes[k], n = 2 + Math.floor(rng() * 3), gap = Math.max(3, speed * .2 + rng() * 1.5); // a jump to clear it, but a small slip is forgiven
     let zz = z;
     if (k === 0 || rng() < .5) { const rp = makeRamp(); bend(rp); rp.position.set(LANES[ln], 0, zz + LEN.ramp / 2); scene.add(rp); obstacles.push({ type: 'ramp', lane: ln, mesh: rp, done: false, kill: false, full: false, len: LEN.ramp, vz: 0 }); }
     for (let i = 0; i < n; i++) {
@@ -1038,7 +1038,7 @@ let state = 'title', speed = 0, elapsed = 0, dist = 0, sinceRow = 0, nailT = 0, 
 let rideT = 0, rideCar = null;
 let coinsRun = 0, totalCoins = 0, bowT = 0, shots = 0, wingT = 0, graceT = 0, calm = 0, lastFull = false;
 let coins = [], arrows = [], debris = [], flyCoins = [];
-let nextBusAt = 90, gy = 0, camGy = 0, lastLane = 1; const laneBusy = [0, 0, 0];
+let nextBusAt = 90, coyT = 0, gy = 0, camGy = 0, lastLane = 1; const laneBusy = [0, 0, 0];
 let nextTurnAt = 160, turnAnim = 0, turnDir = 0, preP = 0, turnP0 = 0;
 const ease = p => p * p * (3 - 2 * p);
 // Seeded random for the road, so both duel players get the same obstacles
@@ -2071,7 +2071,9 @@ function tick() {
       py += (3.6 - py) * Math.min(1, dt * 3); vy = 0; sliding = 0;
       if (wingT === 0) graceT = 1.5;
     } else {
-      gy = floorAt();
+      let f = floorAt(); // just past a roof edge he gets a moment before falling (coyote time)
+      if (f >= BUS_TOP) coyT = .16; else if (coyT > 0 && vy <= 0 && py >= BUS_TOP - .01) { coyT -= dt; f = BUS_TOP; } else coyT = 0;
+      gy = f;
       if (py > gy + .001 || vy > 0) { vy -= 30 * dt; py = Math.max(gy, py + vy * dt); if (py === gy) vy = 0; }
       else { py = gy; vy = 0; } // walking up a ramp, or along a roof
     }
@@ -2094,7 +2096,7 @@ function tick() {
           for (const q of obstacles) if (q !== o && !q.kill && q.lane === o.lane && q.type !== 'bus' && q.type !== 'ramp' && Math.abs(q.mesh.position.z - z) < o.len / 2 + .5) { if (SHOOTABLE[q.type]) explode(q); else q.kill = true; }
         }
         const front = z + o.len / 2, back = z - o.len / 2, inLane = Math.abs(boy.position.x - LANES[o.lane]) < .95;
-        if (o.type === 'bus' && !o.done && inLane && front > -.3 && back < .3 && py < BUS_TOP - .45 && wingT <= 0 && (graceT <= 0 || window.zrBusTest)) {
+        if (o.type === 'bus' && !o.done && inLane && front > -.3 && back < .3 && py < BUS_TOP - .9 && wingT <= 0 && (graceT <= 0 || window.zrBusTest)) {
           if (rideT > 0) { o.kill = true; shake = .3; } // the tap-tap knocks it away
           else if (front - step <= -.3 + .01 || o.vz) { o.done = true; caught('bus'); break; } // straight into the front
           else if (!(o.brushT > t)) { o.brushT = t + .7; lane = lastLane; stumble(); if (state === 'dead') break; } // brushed its side: bounced back

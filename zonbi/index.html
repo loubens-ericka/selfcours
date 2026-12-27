@@ -202,10 +202,9 @@ const GradeShader = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig, uBlur, uTime, uDanger; varying vec2 vUv;
     void main(){
-      vec2 d0 = vUv - .5;
-      vec3 c = vec3(0.);
-      for (int i = 0; i < 6; i++) c += texture2D(tDiffuse, vUv - d0 * uBlur * float(i) / 5.).rgb; // speed blur toward the edges
-      c /= 6.;
+      vec2 d0 = (vUv - .5) * smoothstep(.22, .5, abs(vUv.x - .5)); // only the sides streak: the road in the middle stays sharp
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      if (uBlur > 0.) { for (int i = 1; i < 6; i++) c += texture2D(tDiffuse, vUv - d0 * uBlur * float(i) / 5.).rgb; c /= 6.; } // speed blur on the sides, only when fast
       float l = dot(c, vec3(.299, .587, .114));
       c = mix(vec3(l), c, 1.18);
       c *= mix(vec3(.9, .97, 1.14), vec3(1.07, 1.0, .9), smoothstep(.05, .6, l));
@@ -300,7 +299,7 @@ const grass = new THREE.Mesh(new THREE.PlaneGeometry(120, 240, 12, 80), new THRE
 grass.rotation.x = -Math.PI / 2; grass.position.z = -100; scene.add(grass);
 
 const pathT = noiseTex('#4a3a2a', ['#5a4732', '#3a2c1f', '#6b5a44', '#2e241a'], 1800, 4);
-pathT.wrapS = pathT.wrapT = THREE.RepeatWrapping; pathT.repeat.set(1, 40);
+pathT.wrapS = pathT.wrapT = THREE.RepeatWrapping; pathT.repeat.set(1, 40); pathT.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); // sharp far down the road
 const path = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 240, 2, 80), new THREE.MeshLambertMaterial({ map: pathT }));
 path.rotation.x = -Math.PI / 2; path.position.set(0, 0.01, -100); scene.add(path);
 
@@ -1224,7 +1223,7 @@ function endRide() {
   rideT = 0; body.visible = true; boyShadow.visible = true;
   if (rideCar) rideCar.visible = false;
 }
-window.zrObs = () => obstacles; window.zrZom = () => zom; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.ride) rideT = o.ride; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.van != null) addObstacle('van', o.van, -30); if (o.block != null) addObstacle('block', o.block, -30); if (o.swipe) input(o.swipe); if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
+window.zrObs = () => obstacles; window.zrZom = () => zom; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.ride) rideT = o.ride; if (o.elapsed) elapsed = o.elapsed; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.van != null) addObstacle('van', o.van, -30); if (o.block != null) addObstacle('block', o.block, -30); if (o.swipe) input(o.swipe); if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
 $('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
 $('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
@@ -1900,7 +1899,7 @@ sand.rotation.x = -Math.PI / 2; sand.position.set(0, .02, -100); scene.add(sand)
 
 // Sidewalks with a curb on both sides of the street (city maps)
 const walkT = noiseTex('#6a6660', ['#77726a', '#5a5650', '#827c72'], 1400, 2);
-walkT.wrapS = walkT.wrapT = THREE.RepeatWrapping; walkT.repeat.set(1, 50);
+walkT.wrapS = walkT.wrapT = THREE.RepeatWrapping; walkT.repeat.set(1, 50); walkT.anisotropy = pathT.anisotropy;
 const walks = [-1, 1].map(sd => {
   const w = new THREE.Group();
   const top = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 240, 2, 80), new THREE.MeshLambertMaterial({ map: walkT })); top.rotation.x = -Math.PI / 2; top.position.set(sd * 4.9, .16, -100); top.receiveShadow = true;
@@ -2062,7 +2061,7 @@ function fxFrame(dt, t, running) {
   if (close) { camera.position.x += Math.sin(t * 37) * .025; camera.position.y += Math.sin(t * 29) * .02; camera.lookAt(look); }
   if (gradePass) {
     const u = gradePass.uniforms;
-    u.uBlur.value = running ? Math.min(.05, Math.max(0, speed - 18) * .0018) + (rideT > 0 ? .02 : 0) : 0;
+    u.uBlur.value = running ? Math.min(.035, Math.max(0, speed - 20) * .0012) + (rideT > 0 ? .01 : 0) : 0;
     u.uTime.value = t % 10; u.uDanger.value += ((close ? .6 + Math.sin(t * 8) * .4 : 0) - u.uDanger.value) * Math.min(1, dt * 6);
   }
 }

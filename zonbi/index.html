@@ -155,14 +155,20 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
-scene.add(new THREE.HemisphereLight(0x5a70b8, 0x0a100c, 0.45)); // dark night: the boy's lamp lights the characters
-const moonLight = new THREE.DirectionalLight(0xa8c0ff, 0.6);
+scene.add(new THREE.HemisphereLight(0x5a70b8, 0x0a100c, 0.4)); // dark night: the boy's lamp lights the characters
+const moonLight = new THREE.DirectionalLight(0xa8c0ff, 0.75);
 moonLight.position.set(-10, 20, -10);
 scene.add(moonLight);
 const backLight = new THREE.DirectionalLight(0x7a6cff, 0.3); // lights the side the camera sees
 backLight.position.set(6, 9, 14); scene.add(backLight);
 const lamp = new THREE.PointLight(0xffc77a, 1.7, 11, 2);
 scene.add(lamp);
+// Real shadows: the moon casts them around the boy (the shadow box follows him)
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+moonLight.castShadow = true; moonLight.shadow.mapSize.set(1024, 1024);
+Object.assign(moonLight.shadow.camera, { left: -10, right: 10, top: 16, bottom: -9, near: 1, far: 70 });
+moonLight.shadow.bias = -.0015; moonLight.shadow.normalBias = .04;
+scene.add(moonLight.target);
 
 // Curved road: every material bends the world ahead of the boy to the left or right
 const curveU = { value: 0 };
@@ -191,16 +197,21 @@ let curveTarget = 0, curveTimer = 3;
 // Glow on bright things (moon, eyes, lamps, coins) and a colour grade with a vignette
 let composer = null, bloom = null;
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uVig: { value: .9 } },
+  uniforms: { tDiffuse: { value: null }, uVig: { value: .9 }, uBlur: { value: 0 }, uTime: { value: 0 }, uDanger: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uVig, uBlur, uTime, uDanger; varying vec2 vUv;
     void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec2 d0 = vUv - .5;
+      vec3 c = vec3(0.);
+      for (int i = 0; i < 6; i++) c += texture2D(tDiffuse, vUv - d0 * uBlur * float(i) / 5.).rgb; // speed blur toward the edges
+      c /= 6.;
       float l = dot(c, vec3(.299, .587, .114));
       c = mix(vec3(l), c, 1.18);
       c *= mix(vec3(.9, .97, 1.14), vec3(1.07, 1.0, .9), smoothstep(.05, .6, l));
       c = (c - .5) * 1.06 + .52;
       vec2 d = vUv - .5; c *= 1. - uVig * dot(d, d);
+      c.r += uDanger * smoothstep(.12, .5, dot(d, d) * 2.) * .35;
+      c += (fract(sin(dot(vUv * (uTime + 1.), vec2(12.9898, 78.233))) * 43758.5453) - .5) * .035; // film grain
       gl_FragColor = vec4(c, 1.);
     }`
 };
@@ -210,8 +221,9 @@ function setupGlow() {
   composer.addPass(new THREE.RenderPass(scene, camera));
   bloom = new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .9, .5, .93);
   composer.addPass(bloom);
-  composer.addPass(new THREE.ShaderPass(GradeShader));
+  gradePass = new THREE.ShaderPass(GradeShader); composer.addPass(gradePass);
 }
+let gradePass = null;
 // the glow files load in the background, the game never waits for them
 ['shaders/CopyShader.js', 'shaders/LuminosityHighPassShader.js', 'postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/ShaderPass.js', 'postprocessing/UnrealBloomPass.js']
   .reduce((p, f) => p.then(ok => ok && new Promise(res => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/' + f; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); })), Promise.resolve(true))
@@ -224,7 +236,7 @@ function checkPerf(dt) {
   if (perf.n < 150) return;
   perf.done = true;
   const fps = perf.n / perf.sum;
-  if (fps < 40) { perf.slow = true; composer = null; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25)); renderer.setSize(innerWidth, innerHeight); }
+  if (fps < 40) { perf.slow = true; composer = null; moonLight.castShadow = false; FX.lite = true; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25)); renderer.setSize(innerWidth, innerHeight); }
   else if (fps < 50) renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)), renderer.setSize(innerWidth, innerHeight), composer && composer.setSize(innerWidth, innerHeight);
 }
 
@@ -450,12 +462,26 @@ function buildZombie() {
 const MODELS = {};
 let boyMix = null, boyCur = 'run';
 const boyAct = {};
-function toToon(root) {
+// A tiny night panorama the models reflect: dark sky, the moon, warm ground light
+const NIGHT_ENV = (() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 64);
+  gr.addColorStop(0, '#060b1c'); gr.addColorStop(.45, '#2c3a68'); gr.addColorStop(.55, '#4a3422'); gr.addColorStop(1, '#0c0806');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 64);
+  const m = g.createRadialGradient(40, 16, 0, 40, 16, 10); m.addColorStop(0, '#fff'); m.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = m; g.fillRect(28, 4, 24, 24);
+  const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping;
+  const pm = new THREE.PMREMGenerator(renderer), e = pm.fromEquirectangular(t).texture; pm.dispose(); t.dispose();
+  return e;
+})();
+function toToon(root, look = {}) { // realistic (PBR) materials: skin, cloth, painted metal
   root.traverse(o => {
     if (!o.isMesh) return;
     const m = o.material, map = m.map;
     if (map) { map.encoding = THREE.LinearEncoding; map.needsUpdate = true; }
-    o.material = new THREE.MeshLambertMaterial({ map, color: map ? 0xffffff : m.color.clone().convertLinearToSRGB(), skinning: !!o.isSkinnedMesh, side: THREE.DoubleSide });
+    o.material = new THREE.MeshStandardMaterial({ map, color: map ? 0xffffff : m.color.clone().convertLinearToSRGB(), skinning: !!o.isSkinnedMesh, side: THREE.DoubleSide,
+      roughness: look.r ?? .72, metalness: look.m ?? 0, envMap: NIGHT_ENV, envMapIntensity: look.env ?? .55 });
+    o.castShadow = true;
     if (o.isSkinnedMesh) o.frustumCulled = false;
   });
   bend(root);
@@ -481,10 +507,13 @@ function modelObstacle(type, g) { // true when a Meshy model now stands for this
   } else g.add(m);
   return true;
 }
+const eyeHaloM = new THREE.SpriteMaterial({ map: canvasTex(64, 32, g => { for (const x of [20, 44]) { const r = g.createRadialGradient(x, 16, 0, x, 16, 15); r.addColorStop(0, 'rgba(255,60,30,1)'); r.addColorStop(.35, 'rgba(255,20,0,.45)'); r.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 32); } }),
+  blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .8, fog: false });
 function dressZombie(z) {
   const u = z.userData; if (u.dressed || !MODELS.zonbi3d) return; u.dressed = true;
   z.children.forEach(o => { if (o !== u.shadow) o.visible = false; });
   z.add(fit(MODELS.zonbi3d, 3.0, 'y', Math.PI));
+  const eyes = new THREE.Sprite(eyeHaloM); eyes.scale.set(1.1, .55, 1); eyes.position.set(0, 2.55, -.5); z.add(eyes); // red halo round his eyes
 }
 let robeBase = null, robeGeo = null;
 function waveRobe(t) { // the bottom of the sheet flaps while he glides
@@ -556,13 +585,13 @@ function loadModels() {
   };
   get('boy3d', dressBoy);
   get('zonbi3d', gl => {
-    toToon(gl.scene); MODELS.zonbi3d = gl.scene;
+    toToon(gl.scene, { r: .9, env: .35 }); MODELS.zonbi3d = gl.scene;
     gl.scene.traverse(o => { if (o.isMesh) robeGeo = o.geometry; });
     dressZombie(zom);
     obstacles.forEach(o => o.mesh && o.mesh.userData.z && dressZombie(o.mesh.userData.z));
   });
   for (const n of ['moto', 'taptap2', 'brouette', 'planche', 'banane', 'coffre', 'tronc', 'tombe', 'ailes', 'arc'])
-    get(n, gl => { toToon(gl.scene); MODELS[n] = gl.scene; });
+    get(n, gl => { toToon(gl.scene, n === 'taptap2' || n === 'moto' ? { m: .35, r: .42, env: 1 } : n === 'coffre' || n === 'arc' ? { m: .2, r: .5, env: .8 } : {}); MODELS[n] = gl.scene; });
 }
 new Promise(res => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js'; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); })
   .then(ok => ok && setTimeout(loadModels, 0));
@@ -778,6 +807,7 @@ function coinLine(lane, z, n, y) {
 const debrisG = new THREE.BoxGeometry(.18, .18, .18);
 function explode(o) {
   o.kill = true; o.done = true; o.mesh.visible = false;
+  sparks(o.mesh.position);
   const p = o.mesh.position, mat = o.type === 'runner' ? sheetM : o.type === 'chest' ? coinM : o.type === 'van' ? metalM : logM;
   for (let i = 0; i < 12; i++) {
     const m = new THREE.Mesh(debrisG, mat);
@@ -1583,6 +1613,81 @@ function moveWorld(dz) {
   }
   for (const m of mist) { m.position.z += dz; if (m.position.z > 12) { m.position.z -= 112; m.position.x = (Math.random() - .5) * 22; } }
   pathT.offset.y += dz / 6; grassT.offset.y += dz / 6; sandT.offset.y += dz / 6; seaT.offset.y += dz / 6;
+  fxMove(dz);
+}
+
+/* ---------- FX: lamp posts, particles, camera feel ---------- */
+const FX = { lite: false, dustT: 0, mistT: 0 };
+path.receiveShadow = grass.receiveShadow = sand.receiveShadow = true;
+boyShadow.material.opacity = .35; // the moon now casts the real shadow; this stays as a soft contact shadow
+const softTex = canvasTex(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.4, 'rgba(255,255,255,.5)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
+// Street lamps along the road: warm bulb, light cone in the mist, pool of light on the ground
+const lampPostM = new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: .5, metalness: .6, envMap: NIGHT_ENV });
+const bulbM = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
+const coneM = new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: .07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const poolM = new THREE.MeshBasicMaterial({ map: softTex, color: 0xffb060, transparent: true, opacity: .45, blending: THREE.AdditiveBlending, depthWrite: false });
+const poleG = new THREE.CylinderGeometry(.07, .1, 5, 6), armG = new THREE.BoxGeometry(1.3, .08, .08), bulbG = new THREE.SphereGeometry(.16, 8, 6);
+const lconeG = new THREE.ConeGeometry(1.7, 4.6, 16, 1, true), poolG = new THREE.PlaneGeometry(6, 6); poolG.rotateX(-Math.PI / 2);
+const posts = [];
+for (let i = 0; i < 8; i++) {
+  const side = i % 2 ? 1 : -1, g = new THREE.Group();
+  const pole = new THREE.Mesh(poleG, lampPostM); pole.position.set(4.4 * side, 2.5, 0); pole.castShadow = true;
+  const arm = new THREE.Mesh(armG, lampPostM); arm.position.set(3.85 * side, 4.95, 0);
+  const bulb = new THREE.Mesh(bulbG, bulbM); bulb.position.set(3.3 * side, 4.8, 0);
+  const cone = new THREE.Mesh(lconeG, coneM); cone.position.set(3.3 * side, 2.5, 0);
+  const pool = new THREE.Mesh(poolG, poolM); pool.position.set(3 * side, .03, 0);
+  g.add(pole, arm, bulb, cone, pool); g.position.z = -12 - i * 22; bend(g); scene.add(g); posts.push(g);
+}
+// Particles: dust at his feet, mist trailing the zombie, sparks on a crash
+const parts = [];
+function puff(x, y, z, o) {
+  let p = parts.find(q => q.t >= q.life);
+  if (!p) { if (parts.length > 90) return; p = { s: new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, transparent: true, depthWrite: false })) }; scene.add(p.s); parts.push(p); }
+  Object.assign(p, { t: 0, life: o.life, v: o.v || new THREE.Vector3(), g: o.g || 0, s0: o.size, s1: o.grow || o.size, a: o.alpha, world: o.world !== false });
+  p.s.material.color.setHex(o.color); p.s.material.blending = o.add ? THREE.AdditiveBlending : THREE.NormalBlending;
+  p.s.position.set(x, y, z); p.s.visible = true;
+}
+function sparks(pos) {
+  for (let i = 0; i < (FX.lite ? 8 : 18); i++)
+    puff(pos.x, 1 + Math.random(), pos.z, { life: .5 + Math.random() * .4, size: .18, grow: .05, alpha: 1, color: Math.random() < .5 ? 0xffb040 : 0xffe080, add: true, g: -9,
+      v: new THREE.Vector3((Math.random() - .5) * 9, 3 + Math.random() * 6, (Math.random() - .5) * 7) });
+}
+function fxMove(dz) {
+  for (const g of posts) if ((g.position.z += dz) > 14) g.position.z -= 176;
+  for (const p of parts) if (p.world && p.t < p.life) p.s.position.z += dz;
+}
+function fxFrame(dt, t, running) {
+  const city = MAP !== MAPS[0]; // no street lamps deep in the Artibonite forest
+  for (const g of posts) g.visible = city;
+  // moon shadow box follows the boy
+  moonLight.position.set(boy.position.x - 10, 20, boy.position.z - 12); moonLight.target.position.set(boy.position.x, 0, boy.position.z - 3);
+  // particles
+  const k = FX.lite ? 2 : 1;
+  if (running && py < .05 && rideT <= 0 && (FX.dustT -= dt) < 0) {
+    FX.dustT = .07 * k;
+    puff(boy.position.x + (Math.random() - .5) * .4, .15, boy.position.z + .2, { life: .6, size: .35, grow: 1.1, alpha: .35, color: 0x8a7a66, v: new THREE.Vector3((Math.random() - .5) * .8, .6, .5) });
+  }
+  if (zom.visible && state !== 'title' && (FX.mistT -= dt) < 0) {
+    FX.mistT = .06 * k;
+    puff(zom.position.x + (Math.random() - .5) * .8, zom.position.y + .2, zom.position.z + .3, { life: 1.1, size: .6, grow: 1.8, alpha: .28, color: 0xb8c4e8, v: new THREE.Vector3((Math.random() - .5) * .4, .25, .8) });
+  }
+  for (const p of parts) {
+    if (p.t >= p.life) { p.s.visible = false; continue; }
+    p.t += dt; const f = Math.min(1, p.t / p.life);
+    p.v.y += p.g * dt; p.s.position.addScaledVector(p.v, dt);
+    const sc = p.s0 + (p.s1 - p.s0) * f; p.s.scale.set(sc, sc, 1);
+    p.s.material.opacity = p.a * (1 - f) * Math.min(1, p.t * 10);
+  }
+  // camera feel: wider lens with speed, a shiver when the zombie is close
+  const close = (danger > 0 || nailT > 0) && rideT <= 0 && state === 'run';
+  const fov = 62 + (running ? Math.min(10, Math.max(0, speed - 14) * .35) : 0) + (rideT > 0 ? 4 : 0);
+  if (Math.abs(camera.fov - fov) > .05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+  if (close) { camera.position.x += Math.sin(t * 37) * .025; camera.position.y += Math.sin(t * 29) * .02; camera.lookAt(look); }
+  if (gradePass) {
+    const u = gradePass.uniforms;
+    u.uBlur.value = running ? Math.min(.05, Math.max(0, speed - 18) * .0018) + (rideT > 0 ? .02 : 0) : 0;
+    u.uTime.value = t % 10; u.uDanger.value += ((close ? .6 + Math.sin(t * 8) * .4 : 0) - u.uDanger.value) * Math.min(1, dt * 6);
+  }
 }
 
 function tick() {
@@ -1826,6 +1931,7 @@ function tick() {
   $('vig').style.opacity = state === 'dead' ? 1 : danger > 0 || nailT > 0 ? .7 : 0;
 
   if (running) checkPerf(dt);
+  fxFrame(dt, t, running);
   skyDome.position.copy(camera.position);
   if (composer) composer.render(); else renderer.render(scene, camera);
 }

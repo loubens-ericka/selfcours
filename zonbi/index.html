@@ -885,6 +885,20 @@ function spawnRow(z) {
     if (tp === 'nails') { calm = 2; sinceRow -= 8; }
   }
 }
+// A soft yellow glow on the ground (and a ring) under the obstacles that are hard to see at night: nails, bananas, tombs
+const hiTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,220,80,1)'); r.addColorStop(.55, 'rgba(255,200,40,.55)'); r.addColorStop(1, 'rgba(255,190,30,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+const hiM = new THREE.MeshBasicMaterial({ map: hiTex, transparent: true, opacity: .7, depthWrite: false, blending: THREE.AdditiveBlending });
+const hiRingM = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: .8, depthWrite: false, side: THREE.DoubleSide });
+const hiG = new THREE.PlaneGeometry(2.2, 2.2), hiRingG = new THREE.RingGeometry(.82, .92, 32);
+const HI = { nails: 1, banana: .85, block: 1.05 };
+function addHighlight(mesh, type) {
+  const k = HI[type] / mesh.scale.x, h = new THREE.Group();
+  const d = new THREE.Mesh(hiG, hiM); d.rotation.x = -Math.PI / 2; d.scale.set(1, 1.3, 1); h.add(d);
+  const r = new THREE.Mesh(hiRingG, hiRingM); r.rotation.x = -Math.PI / 2; r.scale.set(1, 1.3, 1); r.position.y = .005; h.add(r);
+  h.scale.setScalar(k); h.position.y = .04 / mesh.scale.x; bend(h); mesh.add(h);
+}
 function addObstacle(type, lane, z, full) {
   const mesh = makeObstacle(type);
   bend(mesh);
@@ -893,6 +907,7 @@ function addObstacle(type, lane, z, full) {
     mesh.updateMatrixWorld(true); top = new THREE.Box3().setFromObject(mesh).max.y;
     if (top > TOMB_TOP) { mesh.scale.setScalar(TOMB_TOP / top); top = TOMB_TOP; }
   }
+  if (HI[type]) addHighlight(mesh, type);
   mesh.position.set(LANES[lane], 0, z);
   obstacles.push({ type, lane, mesh, done: false, kill: false, full: !!full, len: LEN[type] || 1, vz: type === 'runner' ? 7 : 0, top });
 }
@@ -2260,6 +2275,7 @@ function tick() {
   stumbleT = Math.max(0, stumbleT - dt);
   if (boyMix) boyAnim(dt, boyMode());
   lamp.position.set(boy.position.x, gy + 2.4, boy.position.z - 1);
+  hiM.opacity = .55 + Math.sin(elapsed * 5) * .2; hiRingM.opacity = .6 + Math.sin(elapsed * 5) * .25; // the glows pulse
   lamp.intensity = rideT > 0 ? 0 : 1.7; // in the tap-tap the lamp would blind the back of the van
   const hg = py - gy; boyShadow.position.set(boy.position.x, gy + .04, boy.position.z);
   boyShadow.scale.set(1.3 / (1 + hg * .35), 1, 1.1 / (1 + hg * .35)); boyShadow.material.opacity = .55 / (1 + hg * .3);

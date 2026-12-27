@@ -590,8 +590,8 @@ function loadModels() {
     dressZombie(zom);
     obstacles.forEach(o => o.mesh && o.mesh.userData.z && dressZombie(o.mesh.userData.z));
   });
-  for (const n of ['moto', 'taptap2', 'brouette', 'planche', 'banane', 'coffre', 'tronc', 'tombe', 'ailes', 'arc'])
-    get(n, gl => { toToon(gl.scene, n === 'taptap2' || n === 'moto' ? { m: .35, r: .42, env: 1 } : n === 'coffre' || n === 'arc' ? { m: .2, r: .5, env: .8 } : {}); MODELS[n] = gl.scene; });
+  for (const n of ['moto', 'taptap2', 'brouette', 'planche', 'banane', 'coffre', 'tronc', 'tombe', 'ailes', 'arc', 'pap_house', 'pap_house2', 'pap_stall', 'pap_borlette', 'pap_pole'])
+    get(n, gl => { setTimeout(() => { if ((n === 'taptap2' || n === 'moto' || n.startsWith('pap_')) && MAP && MAP.id === 'ouest' && state === 'title') applyMap(MAPS.indexOf(MAP)); }, 0); toToon(gl.scene, n.startsWith('pap_') ? { m: .05, r: .85, env: .35 } : n === 'taptap2' || n === 'moto' ? { m: .35, r: .42, env: 1 } : n === 'coffre' || n === 'arc' ? { m: .2, r: .5, env: .8 } : {}); MODELS[n] = gl.scene; });
 }
 new Promise(res => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js'; sc.onload = () => res(true); sc.onerror = () => res(false); document.head.appendChild(sc); })
   .then(ok => ok && setTimeout(loadModels, 0));
@@ -1003,7 +1003,7 @@ function endRide() {
   rideT = 0; body.visible = true; boyShadow.visible = true;
   if (rideCar) rideCar.visible = false;
 }
-window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur }); // for testing in the console
+window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length }); // for testing in the console
 $('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
 $('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
@@ -1444,6 +1444,132 @@ const B = {
   }
 };
 
+// ---------- Port-au-Prince street (map Ouest) ----------
+const PAP_PAINT = ['#e8608a', '#3fb8c8', '#f0c63a', '#5cbf6a', '#4a7fd6', '#f08a3a', '#b46ad6', '#efe6d2', '#d8483a', '#7ac8a0'];
+const PAP_WORDS = ['BÒLÈT', 'BONDYE BON', 'LAVI A BÈL', 'BOUTIK', 'AYITI CHERI', 'KONPA', 'MACHANN', 'PATI A PA FINI', 'GRAS A DYE', 'BARBERSHOP'];
+function papFacade() { // painted front of a two-storey block house: shop or gate below, barred windows above, a hand-painted sign
+  const base = pick(PAP_PAINT), cv = document.createElement('canvas'), gv = document.createElement('canvas');
+  cv.width = gv.width = 256; cv.height = gv.height = 256;
+  const g = cv.getContext('2d'), e = gv.getContext('2d');
+  e.fillStyle = '#000'; e.fillRect(0, 0, 256, 256);
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .08})`; g.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 8, 2 + Math.random() * 8); }
+  const dirt = g.createLinearGradient(0, 180, 0, 256); dirt.addColorStop(0, 'rgba(40,30,20,0)'); dirt.addColorStop(1, 'rgba(40,30,20,.55)'); g.fillStyle = dirt; g.fillRect(0, 180, 256, 76);
+  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(0, 118, 256, 6); // floor slab line
+  g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 0, 256, 8);
+  // upstairs: two barred windows, some lit
+  for (const x of [40, 156]) {
+    const lit = Math.random() < .55;
+    g.fillStyle = lit ? '#ffcf7a' : '#1a1a22'; g.fillRect(x, 36, 60, 56);
+    if (lit) { e.fillStyle = '#d89a40'; e.fillRect(x, 36, 60, 56); }
+    g.strokeStyle = '#2a2a2a'; g.lineWidth = 3; for (let k = 1; k < 5; k++) { g.beginPath(); g.moveTo(x + k * 12, 36); g.lineTo(x + k * 12, 92); g.stroke(); }
+    g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 60, 64); g.stroke();
+  }
+  // ground floor: rolled-down shop shutter or iron gate, and maybe a lit door
+  if (Math.random() < .5) {
+    g.fillStyle = '#8a8e94'; g.fillRect(24, 140, 208, 116);
+    g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 144; y < 256; y += 8) g.fillRect(24, y, 208, 2);
+  } else {
+    const lit = Math.random() < .6;
+    g.fillStyle = lit ? '#ffb85a' : '#141418'; g.fillRect(96, 150, 64, 106);
+    if (lit) { e.fillStyle = '#c87a2a'; e.fillRect(96, 150, 64, 106); }
+    g.strokeStyle = '#222'; g.lineWidth = 3; for (let x = 104; x < 160; x += 10) { g.beginPath(); g.moveTo(x, 150); g.lineTo(x, 256); g.stroke(); }
+    g.fillStyle = '#1a1a22'; g.fillRect(24, 160, 50, 46); g.fillRect(182, 160, 50, 46);
+  }
+  // hand-painted sign
+  if (Math.random() < .75) {
+    const w = pick(PAP_WORDS), bg = pick(PAP_PAINT.filter(c => c !== base));
+    g.fillStyle = bg; g.fillRect(14, 102, 228, 34); g.strokeStyle = '#111'; g.lineWidth = 3; g.strokeRect(14, 102, 228, 34);
+    g.fillStyle = Math.random() < .5 ? '#111' : '#fff'; g.font = `900 ${w.length > 10 ? 20 : 26}px Nunito, Arial Black, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(w, 128, 120);
+  }
+  const map = new THREE.CanvasTexture(cv), em = new THREE.CanvasTexture(gv);
+  return { map, em, base };
+}
+const PAP_FACADES = [];
+const tankM = new THREE.MeshLambertMaterial({ color: 0x111214 }), rebarM = new THREE.MeshLambertMaterial({ color: 0x4a3a30 });
+const rebarG = new THREE.CylinderGeometry(.03, .03, 1, 4), tankG = new THREE.CylinderGeometry(.5, .5, 1.1, 10);
+const umbrellaG = new THREE.ConeGeometry(1.3, .6, 8, 1, true), stallPoolG = new THREE.PlaneGeometry(3.4, 3.4); stallPoolG.rotateX(-Math.PI / 2);
+const stallGlowM = new THREE.MeshBasicMaterial({ map: null, color: 0xff9a40, transparent: true, opacity: .5, blending: THREE.AdditiveBlending, depthWrite: false });
+const flameM = new THREE.MeshBasicMaterial({ color: 0xffc060 });
+function papSign(text, bg, fg) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 256, 64); g.fillStyle = fg; g.font = '900 38px Nunito, Arial Black, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
+  return new THREE.CanvasTexture(cv);
+}
+// Meshy version of a Ouest prop: the model sized, turned to face +x (the road side), its edge kept off the sidewalk
+function papMesh(name, size, rotY, edge, face) {
+  const m = fit(MODELS[name], size, 'y', rotY), g = new THREE.Group(); g.add(m);
+  const b = new THREE.Box3().setFromObject(m), half = (b.max.x - b.min.x) / 2;
+  g.userData = { minX: edge + half, rangeX: .4 }; if (face) g.userData.face = []; return g;
+}
+Object.assign(B, {
+  papHouse() {
+    const hm = MODELS.pap_house && MODELS.pap_house2 ? pick(['pap_house', 'pap_house2']) : MODELS.pap_house ? 'pap_house' : null;
+    if (hm) { const g = papMesh(hm, rnd(6.2, 7.2), Math.PI / 2, 4.3, true); return g; }
+    if (!PAP_FACADES.length) for (let i = 0; i < 10; i++) PAP_FACADES.push(papFacade());
+    const f = pick(PAP_FACADES), g = new THREE.Group(), w = rnd(4.6, 6.4), h = rnd(5.4, 6.8), d = 4;
+    const side = M(new THREE.Color(f.base).multiplyScalar(.8).getHex()), front = new THREE.MeshLambertMaterial({ map: f.map, emissiveMap: f.em, emissive: 0xffffff });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(d, h, w), [front, side, M(0x6a6660), side, side, side]); body.position.y = h / 2; g.add(body);
+    body.castShadow = true;
+    if (Math.random() < .7) for (let i = 0; i < 6; i++) { const r = new THREE.Mesh(rebarG, rebarM); r.scale.y = rnd(.6, 1.4); r.position.set(rnd(-d / 2, d / 2) * .9, h + r.scale.y / 2, rnd(-w / 2, w / 2) * .9); r.rotation.z = rnd(-.15, .15); g.add(r); }
+    if (Math.random() < .6) { const t = new THREE.Mesh(tankG, tankM); t.position.set(rnd(-1, .5), h + .55, rnd(-w / 3, w / 3)); g.add(t); }
+    if (Math.random() < .45) { // balcony with a railing on the floor above
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(.9, .14, w * .8), M(0xbab4aa)); slab.position.set(d / 2 + .45, h * .5, 0); g.add(slab);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(.05, .6, w * .8), M(0x2a2a2a)); rail.position.set(d / 2 + .88, h * .5 + .37, 0); g.add(rail);
+    }
+    g.userData = { face: [], minX: 6.2, rangeX: 1.2 }; return g;
+  },
+  papStall() { // street vendor: table under an umbrella, a little lamp and its pool of light
+    if (MODELS.pap_stall) { const g = papMesh('pap_stall', 2.5, Math.PI / 2, 3.6, true); const pool = new THREE.Mesh(stallPoolG, stallGlowM); pool.position.y = .04; g.add(pool); return g; }
+    const g = new THREE.Group();
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.4, .08, 1.1), M(0x6a4a2a)); top.position.y = .85; g.add(top);
+    for (const [x, z] of [[-.6, -.45], [.6, -.45], [-.6, .45], [.6, .45]]) { const l = cyl(.03, .03, .85, 0x3a2a1a, 4); l.position.set(x, .42, z); g.add(l); }
+    for (let i = 0; i < 6; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(.11, 6, 5), M(pick([0xf0c020, 0xe8502a, 0x5cb030, 0xf08a3a]))); f.position.set(rnd(-.5, .5), .97, rnd(-.35, .35)); g.add(f); }
+    const pole = cyl(.03, .03, 2.2, 0x555555, 4); pole.position.y = 1.1; g.add(pole);
+    const um = new THREE.Mesh(umbrellaG, DS(pick([0xd8483a, 0x2a7ad6, 0xf0c020, 0x3aa85a]))); um.position.y = 2.2; g.add(um);
+    const flame = new THREE.Mesh(new THREE.SphereGeometry(.07, 6, 5), flameM); flame.position.set(.5, 1.05, .3); g.add(flame);
+    const pool = new THREE.Mesh(stallPoolG, stallGlowM); pool.position.y = .04; g.add(pool);
+    g.userData = { minX: 4.4, rangeX: .5 }; return g;
+  },
+  papBorlette() { // little painted lottery booth
+    if (MODELS.pap_borlette) return papMesh('pap_borlette', 2.6, Math.PI / 2, 4, true);
+    const g = new THREE.Group(), c = pick([0xf0c020, 0x2a9ad6, 0xe8608a, 0x3ab85a]);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.1, 1.5), M(c)); box.position.y = 1.05; g.add(box);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.8, .12, 1.8), M(0x8a8f96)); roof.position.y = 2.16; g.add(roof);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.4, .36), new THREE.MeshLambertMaterial({ map: papSign(pick(['BÒLÈT', 'LOTO', 'BOUL CHANS']), '#fff', '#c01818'), emissive: 0x404040 }));
+    sign.position.set(.77, 1.8, 0); sign.rotation.y = Math.PI / 2; g.add(sign);
+    const hatch = new THREE.Mesh(new THREE.PlaneGeometry(.9, .6), new THREE.MeshBasicMaterial({ color: 0xffc070 })); hatch.position.set(.76, 1.1, 0); hatch.rotation.y = Math.PI / 2; g.add(hatch);
+    g.userData = { face: [], minX: 4.6, rangeX: .6 }; return g;
+  },
+  papPole() { // wooden power pole, its wires sagging across the street
+    let g;
+    if (MODELS.pap_pole) { g = new THREE.Group(); g.add(fit(MODELS.pap_pole, 7.6, 'y', Math.PI / 2)); }
+    else { g = new THREE.Group(); const pole = cyl(.11, .14, 7.5, 0x4a3a2a, 6); pole.position.y = 3.75; g.add(pole);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(.12, .12, 1.6), M(0x4a3a2a)); bar.position.y = 7.1; g.add(bar);
+      const box = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, .6, 8), M(0x6a6e74)); box.position.set(.25, 6.2, 0); g.add(box); }
+    const wireM = new THREE.LineBasicMaterial({ color: 0x0c0c0e });
+    for (let k = 0; k < 4; k++) { // across the road and along it
+      const z0 = rnd(-.7, .7), across = k < 2, pts = [];
+      for (let i = 0; i <= 16; i++) { const t = i / 16, sag = Math.sin(t * Math.PI) * rnd(.6, 1.1);
+        pts.push(new THREE.Vector3(across ? t * 9.5 : 0, 7.1 - sag - (across ? 0 : .2), across ? z0 : z0 + (t - .5) * 16)); }
+      g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireM));
+    }
+    g.userData = { face: [], minX: 4.1, rangeX: .2 }; return g;
+  },
+  papTapTap() { // parked tap-tap: the real 3D model when it has loaded
+    if (!MODELS.taptap2) { const t = B.tapTap(); t.userData.face = []; return t; }
+    const g = new THREE.Group(), m = fit(MODELS.taptap2, 4.4, 'z', -Math.PI / 2 + (Math.random() < .5 ? 0 : Math.PI)); g.add(m);
+    g.userData = { face: [], minX: 4.9, rangeX: .3 }; return g;
+  },
+  papMoto() {
+    const g = new THREE.Group();
+    if (MODELS.moto) { const m = fit(MODELS.moto, 1.9, 'x', 0); m.rotation.y = rnd(-.3, .3) + Math.PI / 2; g.add(m); }
+    else { const b = new THREE.Mesh(new THREE.BoxGeometry(.4, .7, 1.7), M(0x2a2a30)); b.position.y = .5; g.add(b); }
+    g.userData = { face: [], minX: 4.3, rangeX: .5 }; return g;
+  }
+});
+
 // Far away, not bent and not fogged: mountains and landmarks against the sky
 const skyline = new THREE.Group(); scene.add(skyline);
 const skyM = c => new THREE.MeshBasicMaterial({ color: c, fog: false });
@@ -1462,11 +1588,25 @@ const LANDMARKS = {
     const f2 = new THREE.Mesh(new THREE.BoxGeometry(14, 6, 8), fortM); f2.position.set(21, 53.8, -174); skyline.add(f2);
     for (let i = 0; i < 6; i++) { const w = new THREE.Mesh(new THREE.PlaneGeometry(.9, .9), litM); w.position.set(15 + i * 3.4, 46.4, -168.9); skyline.add(w); }
   },
-  cityLights(c) { // the mornes above Port-au-Prince, dotted with house lights
+  cityLights(c) { // Port-au-Prince by night: mornes covered in lights, the Iron Market, the antennas of Boutilliers
     const pts = [];
-    for (let i = 0; i < 420; i++) { const x = rnd(-150, 150), y = rnd(-5, 22 - Math.abs(x) * .06); pts.push(x, y, -178 + rnd(-3, 3)); }
+    for (let i = 0; i < 900; i++) { const x = rnd(-160, 160), top = 30 - Math.abs(x) * .1; pts.push(x, rnd(-6, top) * Math.pow(Math.random(), .6), -180 + rnd(-3, 3)); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    skyline.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffc870, size: 1.1, fog: false })));
+    skyline.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffc870, size: 1.0, fog: false })));
+    const red = skyM(0x8a2a22), dark = skyM(0x2a1a1a), lit = skyM(0xffd27a), green = skyM(0x3a6a4a);
+    const mk = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); skyline.add(o); return o; };
+    // Marche en Fer: long red hall, two towers with green onion domes, the clock tower in the middle
+    const X = -38, Z = -150;
+    mk(new THREE.BoxGeometry(46, 7, 6), red, X, 1.5, Z);
+    for (const dx of [-17, 17]) { mk(new THREE.BoxGeometry(5, 14, 5), red, X + dx, 5, Z + .5); mk(new THREE.SphereGeometry(3, 10, 8), green, X + dx, 13, Z + .5); mk(new THREE.ConeGeometry(.6, 4, 6), dark, X + dx, 17, Z + .5); }
+    mk(new THREE.BoxGeometry(5, 19, 5), red, X, 7.5, Z + .5); mk(new THREE.SphereGeometry(2.8, 10, 8), green, X, 18.5, Z + .5);
+    mk(new THREE.CircleGeometry(1.6, 16), lit, X, 13, Z + 3.1);
+    for (let i = 0; i < 14; i++) mk(new THREE.PlaneGeometry(1.4, 2.2), lit, X - 20 + i * 3.1, 1.2, Z + 3.05);
+    // Boutilliers antennas with blinking red lights (blink in fxFrame)
+    for (const [x, h] of [[48, 22], [56, 30], [63, 18]]) {
+      mk(new THREE.CylinderGeometry(.25, .8, h, 4), skyM(0x3a3a46), x, 20 + h / 2, -182);
+      const b = mk(new THREE.SphereGeometry(.9, 6, 5), skyM(0xff2a1a), x, 20 + h, -182); b.userData.blink = true;
+    }
   },
   lighthouse(c, side) { // Mole Saint-Nicolas cliff and lighthouse
     const cliff = new THREE.Mesh(new THREE.BoxGeometry(60, 20, 20), skyM(c)); cliff.position.set(side * 70, 2, -175); skyline.add(cliff);
@@ -1493,9 +1633,9 @@ const MAPS = [
   { id: 'artibonite', name: 'Artibonite', sub: 'La forêt de minuit', sky: 0x0a1330, fog: [16, 80],
     grass: ['#12261a', ['#1a3524', '#0c1a12', '#21402b']], path: ['#4a3a2a', ['#5a4732', '#3a2c1f', '#6b5a44', '#2e241a']],
     items: [['pine', 70], ['bush', 40]], hills: 0x141f3c, flies: 0xfff27a },
-  { id: 'ouest', name: 'Ouest', sub: 'Port-au-Prince', sky: 0x161428, fog: [18, 85],
-    grass: ['#2c2b2e', ['#353438', '#232226', '#3a3530']], path: ['#2a2a2e', ['#333338', '#222226', '#3d3d42']], dash: true,
-    items: [['house', 38], ['lampPost', 14], ['tapTap', 6], ['mango', 6], ['bush', 10]], hills: 0x1c1a32, mark: 'cityLights', flies: 0 },
+  { id: 'ouest', name: 'Ouest', sub: 'Port-au-Prince', sky: 0x1a1428, fog: [18, 85], glow: 0x6a4630, walk: true,
+    grass: ['#3a3836', ['#45423e', '#2e2c2a', '#524c44']], path: ['#2a2a2e', ['#333338', '#222226', '#3d3d42']], dash: true,
+    items: [['papHouse', 34], ['papStall', 10], ['papBorlette', 5], ['papPole', 9], ['papTapTap', 4], ['papMoto', 6], ['palm', 3]], hills: 0x1c1a32, mark: 'cityLights', flies: 0 },
   { id: 'nord', name: 'Nord', sub: 'Cap-Haïtien · Citadelle Laferrière', sky: 0x0b1a30, fog: [16, 80],
     grass: ['#0f2a17', ['#163a20', '#0a1e10', '#1d4528']], path: ['#5a3324', ['#6a3e2c', '#45261a', '#7a4a34']],
     items: [['mango', 26], ['banana', 22], ['palm', 10], ['bush', 30], ['house', 6]], hills: 0x13243a, mark: 'citadelle', flies: 0xfff27a },
@@ -1532,6 +1672,15 @@ sandT.wrapS = sandT.wrapT = THREE.RepeatWrapping; sandT.repeat.set(1, 40);
 const sand = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 240, 2, 80), new THREE.MeshLambertMaterial({ map: sandT }));
 sand.rotation.x = -Math.PI / 2; sand.position.set(0, .02, -100); scene.add(sand);
 
+// Sidewalks with a curb on both sides of the street (city maps)
+const walkT = noiseTex('#6a6660', ['#77726a', '#5a5650', '#827c72'], 1400, 2);
+walkT.wrapS = walkT.wrapT = THREE.RepeatWrapping; walkT.repeat.set(1, 50);
+const walks = [-1, 1].map(sd => {
+  const w = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 240, 2, 80), new THREE.MeshLambertMaterial({ map: walkT })); top.rotation.x = -Math.PI / 2; top.position.set(sd * 4.9, .16, -100); top.receiveShadow = true;
+  const curb = new THREE.Mesh(new THREE.BoxGeometry(.18, .16, 240, 1, 1, 80), M(0x9a968e)); curb.position.set(sd * 3.75, .08, -100);
+  w.add(top, curb); bend(w); scene.add(w); w.visible = false; return w;
+});
 function paint(tex, base, dots, n = 2200, size = 3) {
   const g = tex.image.getContext('2d');
   g.fillStyle = base; g.fillRect(0, 0, 256, 256);
@@ -1549,8 +1698,9 @@ function applyMap(idx) {
   { // sky colours from the map's night colour
     const c = new THREE.Color(m.sky);
     skyDome.material.uniforms.uTop.value.copy(c).multiplyScalar(.35);
-    skyDome.material.uniforms.uHor.value.copy(c).lerp(new THREE.Color(0x4a5a8e), .45);
+    skyDome.material.uniforms.uHor.value.copy(c).lerp(new THREE.Color(m.glow || 0x4a5a8e), m.glow ? .6 : .45); // a city lights up its sky
   }
+  for (const w of walks) w.visible = !!m.walk;
   paint(pathT, m.path[0], m.path[1], 2600, 2.5);
   { // worn tracks and grassy dark edges
     const g = pathT.image.getContext('2d');
@@ -1612,7 +1762,7 @@ function moveWorld(dz) {
     if (flyPos[i * 3 + 2] > 10) flyPos[i * 3 + 2] -= 100;
   }
   for (const m of mist) { m.position.z += dz; if (m.position.z > 12) { m.position.z -= 112; m.position.x = (Math.random() - .5) * 22; } }
-  pathT.offset.y += dz / 6; grassT.offset.y += dz / 6; sandT.offset.y += dz / 6; seaT.offset.y += dz / 6;
+  pathT.offset.y += dz / 6; grassT.offset.y += dz / 6; sandT.offset.y += dz / 6; seaT.offset.y += dz / 6; walkT.offset.y += dz / 4.8;
   fxMove(dz);
 }
 
@@ -1659,6 +1809,7 @@ function fxMove(dz) {
 function fxFrame(dt, t, running) {
   const city = MAP !== MAPS[0]; // no street lamps deep in the Artibonite forest
   for (const g of posts) g.visible = city;
+  if (MAP && MAP.mark === 'cityLights') for (const o of skyline.children) if (o.userData.blink) o.visible = Math.sin(t * 3 + o.position.x) > -.2;
   // moon shadow box follows the boy
   moonLight.position.set(boy.position.x - 10, 20, boy.position.z - 12); moonLight.target.position.set(boy.position.x, 0, boy.position.z - 3);
   // particles

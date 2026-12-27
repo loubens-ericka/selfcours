@@ -895,12 +895,17 @@ function spawnRow(z) {
 function addObstacle(type, lane, z, full) {
   const mesh = makeObstacle(type);
   bend(mesh);
+  let top = 0;
+  if (type === 'block') { // tombs and rocks: low enough to jump on (jump peak is ~1.65)
+    mesh.updateMatrixWorld(true); top = new THREE.Box3().setFromObject(mesh).max.y;
+    if (top > TOMB_TOP) { mesh.scale.setScalar(TOMB_TOP / top); top = TOMB_TOP; }
+  }
   mesh.position.set(LANES[lane], 0, z);
-  obstacles.push({ type, lane, mesh, done: false, kill: false, full: !!full, len: LEN[type] || 1, vz: type === 'runner' ? 7 : 0 });
+  obstacles.push({ type, lane, mesh, done: false, kill: false, full: !!full, len: LEN[type] || 1, vz: type === 'runner' ? 7 : 0, top });
 }
 // School buses: parked in a line (climb the ramp, run along the roofs, jump from one to the next)
 // or driving straight at the boy with their lights on
-const BUS_TOP = 3.05, BUS_LEN = 9.6;
+const BUS_TOP = 3.05, BUS_LEN = 9.6, TOMB_TOP = 1.25;
 LEN.bus = BUS_LEN; LEN.ramp = 4.4;
 const busYellow = lam(0xf0a818), busBlack = lam(0x1a1a1a), busRoof = lam(0xe9e2cc), busGlass = new THREE.MeshLambertMaterial({ color: 0x1d2836, emissive: 0x0a1018 });
 function makeBus(moving) {
@@ -939,6 +944,10 @@ function makeRamp() { // wooden boards up to the roof of the first bus
 function floorAt() { // what is under his feet: road, a ramp, or a bus roof
   let f = 0;
   for (const o of obstacles) {
+    if (o.type === 'block') { // standing on a tomb
+      if (o.kill || Math.abs(boy.position.x - LANES[o.lane]) > .85 || Math.abs(o.mesh.position.z) > o.len / 2 + .25 || py < o.top - .45) continue;
+      f = Math.max(f, o.top); continue;
+    }
     if ((o.type !== 'bus' && o.type !== 'ramp') || o.kill || o.vz || Math.abs(boy.position.x - LANES[o.lane]) > 1.12) continue; // half a lane: no drop while switching between two roofs
     const z = o.mesh.position.z, h = o.len / 2;
     if (z - h > .25 || z + h < -.25) continue;
@@ -1212,7 +1221,7 @@ function endRide() {
   rideT = 0; body.visible = true; boyShadow.visible = true;
   if (rideCar) rideCar.visible = false;
 }
-window.zrObs = () => obstacles; window.zrZom = () => zom; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.van != null) addObstacle('van', o.van, -30); if (o.swipe) input(o.swipe); if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
+window.zrObs = () => obstacles; window.zrZom = () => zom; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.van != null) addObstacle('van', o.van, -30); if (o.block != null) addObstacle('block', o.block, -30); if (o.swipe) input(o.swipe); if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
 $('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
 $('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
@@ -2130,7 +2139,7 @@ function tick() {
         else if (tp === 'bow' || tp === 'wings') res = tp;
         else if (flying || graceT > 0) res = '';
         else if (tp === 'chest') res = 'chest';
-        else if (tp === 'block' || tp === 'van') res = 'caught';
+        else if (tp === 'van' || (tp === 'block' && py < o.top - .45)) res = 'caught'; // a tomb only kills if he runs into its side
         else if (tp === 'runner' && py < 1.1) res = 'runner';
         else if (tp === 'hole' && py < .15) res = 'hole';
         else if ((tp === 'log' && py < .62) || (tp === 'barrow' && py < .95) || (tp === 'moto' && py < 1.05) || (tp === 'branch' && sliding <= 0)) res = 'stumble';

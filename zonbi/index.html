@@ -54,6 +54,9 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #cine.fade{opacity:0}
 #cineV{width:100%;height:100%;object-fit:contain}
 #cineCap{position:absolute;top:14%;left:0;right:0;text-align:center;font:400 clamp(44px,12vw,78px)/1.05 Creepster,cursive;color:#ffd84a;text-shadow:0 0 24px rgba(255,200,60,.6),0 5px 0 #000;pointer-events:none}
+#enterBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:max(110px,calc(env(safe-area-inset-bottom) + 90px));z-index:5;background:#2a7fd2;box-shadow:0 5px 0 #144a80;animation:pulse .8s infinite alternate}
+#enterBtn.hide{display:none}
+@keyframes pulse{to{transform:translateX(-50%) scale(1.08)}}
 #cineSkip{position:absolute;right:16px;bottom:max(18px,env(safe-area-inset-bottom));font-size:16px;padding:8px 20px;min-height:44px;background:rgba(0,0,0,.4)}
 #total{font-size:16px;color:#ffd84a}
 #power{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 76px);left:12px;right:12px;text-align:center;font-weight:800;font-size:16px;color:#9fe3ff;text-shadow:0 2px 6px #000;pointer-events:none}
@@ -79,7 +82,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
   </div>
   <button id="go">Courir !</button>
   <button id="duelBtn" class="alt">Duel 1v1</button>
-  <p class="help">Glisse le doigt ← → pour changer de voie, ↑ pour sauter, ↓ pour te baisser. Sur ordinateur, utilise les flèches. Attention aux peaux de banane, aux clous et aux autres zonbis ! Ramasse les pavés, les coffres, l'arc (touche l'écran pour tirer) et les ailes. Aux virages, glisse du côté de la flèche !</p>
+  <p class="help">Glisse le doigt ← → pour changer de voie, ↑ pour sauter, ↓ pour te baisser. Sur ordinateur, utilise les flèches. Attention aux peaux de banane, aux clous et aux autres zonbis ! Ramasse les pavés, les coffres, l'arc (touche l'écran pour tirer). Quand tu passes à côté d'un tap-tap, appuie sur « Entrer » (touche Entrée sur ordinateur) pour monter dedans ! Aux virages, glisse du côté de la flèche !</p>
 </div>
 
 <div id="over" class="ov hide">
@@ -106,6 +109,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
     <button id="dPaste" class="small">Valider le code</button>
   </details>
 </div>
+<button id="enterBtn" class="hide">Entrer dans le tap-tap</button>
 <div id="cd" class="hide"></div>
 <div id="cine" class="hide">
   <video id="cineV" playsinline muted preload="auto"></video>
@@ -691,8 +695,7 @@ function spawnRow(z) {
   // The last lane is always free: put a bonus there
   const free = lanes[count], q = rng();
   if (q < .07) addObstacle('bow', free, z);
-  else if (q < .12) addObstacle('wings', free, z);
-  else if (q < .22) addObstacle('chest', free, z);
+  else if (q < .17) addObstacle('chest', free, z);
   else if (q < .8) coinLine(free, z + 3, 5, wingT > 0 ? 3.6 : 1.0);
   if (wingT > 0) coinLine(Math.floor(rng() * 3), z - 4, 5, 3.6);
   // Extra banana or nails, only behind an obstacle so the free lane stays free
@@ -780,6 +783,7 @@ function speedAt(t) {
 }
 const turnWin = () => Math.max(35, speed * 1.3); // how far ahead a turn can be taken: more room when fast
 let state = 'title', speed = 0, elapsed = 0, dist = 0, sinceRow = 0, nailT = 0, holeT = 0;
+let rideT = 0, rideCar = null;
 let coinsRun = 0, totalCoins = 0, bowT = 0, shots = 0, wingT = 0, graceT = 0, calm = 0, lastFull = false;
 let coins = [], arrows = [], debris = [], flyCoins = [];
 let nextTurnAt = 160, turnAnim = 0, turnDir = 0, preP = 0, turnP0 = 0;
@@ -807,7 +811,7 @@ function resetWorld() {
   for (const d of debris) scene.remove(d.m);
   for (const f of flyCoins) scene.remove(f.m);
   coins = []; arrows = []; debris = []; flyCoins = [];
-  coinsRun = 0; bowT = 0; shots = 0; wingT = 0; graceT = 0; calm = 0; lastFull = false;
+  coinsRun = 0; bowT = 0; shots = 0; wingT = 0; endRide(); graceT = 0; calm = 0; lastFull = false;
   nextTurnAt = 160; turnAnim = 0; preP = 0;
   lane = 1; py = 0; vy = 0; sliding = 0; danger = 0; shake = 0; nailT = 0; holeT = 0;
   speed = 0; elapsed = 0; dist = 0; sinceRow = 0;
@@ -855,7 +859,7 @@ const MSG = {
 };
 function caught(reason) {
   const prevBest = best;
-  state = 'dead'; deadT = 0; shake = .7; nailT = 0; wingT = 0; bowT = 0;
+  state = 'dead'; deadT = 0; shake = .7; nailT = 0; wingT = 0; bowT = 0; endRide();
   $('nail').textContent = ''; $('power').textContent = ''; $('turn').textContent = '';
   const m = Math.floor(dist), got = coinsRun;
   totalCoins += got;
@@ -921,8 +925,31 @@ function playCine(name, caption = '') {
 }
 $('cineSkip').addEventListener('click', e => { e.stopPropagation(); cineDone && cineDone(); });
 
+/* ---------- Riding a tap-tap: pass beside a parked one and press Entrer ---------- */
+function vanBeside() {
+  if (state !== 'run' || rideT > 0 || py > .05) return null;
+  return obstacles.find(o => o.type === 'van' && !o.kill && Math.abs(o.lane - lane) === 1 && o.mesh.position.z > -4 && o.mesh.position.z < 2.4) || null;
+}
+function enterVan() {
+  const o = vanBeside(); if (!o) return false;
+  o.kill = true; o.mesh.visible = false;
+  if (!rideCar) { rideCar = makeObstacle('van'); bend(rideCar); }
+  rideCar.visible = true;
+  lane = o.lane; rideT = 12; nailT = 0; holeT = 0; danger = 0; sliding = 0; vy = 0; py = 0;
+  body.visible = false; boyShadow.visible = false;
+  return true;
+}
+function endRide() {
+  if (rideT > 0) graceT = 1.5;
+  rideT = 0; body.visible = true; boyShadow.visible = true;
+  if (rideCar) rideCar.visible = false;
+}
+window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT }); // for testing in the console
+$('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
+$('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
   if (state !== 'run' && state !== 'swing') return;
+  if (rideT > 0 && (dir === 'up' || dir === 'down')) return; // no jumping inside the tap-tap
   if (dir === 'left' || dir === 'right') { // swipe toward the arrow near a turn = turn
     const j = obstacles.find(o => o.type === 'turn' && !o.turned && !o.kill && o.mesh.position.z > -turnWin());
     if (j && (dir === 'left' ? -1 : 1) === j.dir) { j.turned = true; return; }
@@ -939,7 +966,7 @@ function input(dir) {
 addEventListener('keydown', e => {
   const k = { ArrowLeft: 'left', a: 'left', q: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', z: 'up', ' ': 'up', ArrowDown: 'down', s: 'down' }[e.key];
   if (k) { e.preventDefault(); input(k); }
-  if (e.key === 'f' || e.key === 'F' || (e.key === 'Enter' && state === 'run')) fire();
+  if (e.key === 'f' || e.key === 'F' || (e.key === 'Enter' && state === 'run' && !enterVan())) fire();
   if (e.key === 'Enter' && (state === 'title' || (state === 'dead' && !$('over').classList.contains('hide')))) start();
 });
 let tx = 0, ty = 0, swiped = false;
@@ -1540,6 +1567,9 @@ function tick() {
   if (running) {
     elapsed += dt;
     nailT = Math.max(0, nailT - dt); holeT = Math.max(0, holeT - dt);
+    if (rideT > 0) { rideT -= dt; if (rideT <= 0) endRide(); }
+    if (rideCar && rideT > 0) { rideCar.position.set(boy.position.x, Math.abs(Math.sin(elapsed * 14)) * .04, -.6); rideCar.rotation.z = (LANES[lane] - boy.position.x) * -.05; }
+    $('enterBtn').classList.toggle('hide', !vanBeside());
     const target = speedAt(elapsed) * (nailT > 0 ? .7 : 1);
     speed += (target - speed) * Math.min(1, dt * 1.5);
     const dz = speed * dt;
@@ -1571,16 +1601,17 @@ function tick() {
     // Collisions
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const o = obstacles[i], step = dz + o.vz * dt, z = o.mesh.position.z += step, half = o.len / 2 + .3;
-      if (o.vz) { const r = o.mesh.userData.z; r.position.y = .15 + Math.sin(t * 10 + i) * .1; r.rotation.z = Math.sin(t * 10 + i) * .08; }
+      if (o.vz) { const r = o.mesh.userData.z; r.position.y = (r.userData.dressed ? .45 : .15) + Math.sin(t * 2.5 + i) * .12; r.rotation.z = Math.sin(t * 1.6 + i) * .04; r.rotation.x = -.08; } // other zonbis glide, floating above the road
       if (o.mesh.userData.spin) o.mesh.userData.spin.rotation.y += dt * 3;
       if (o.type === 'turn') {
-        if (!o.turned && wingT > 0 && z > -12) o.turned = true; // with wings he turns by himself
+        if (!o.turned && (wingT > 0 || rideT > 0) && z > -12) o.turned = true; // with wings he turns by himself
         if (o.turned && z > -.3) { o.kill = true; turnAnim = 1; turnDir = o.dir; turnP0 = preP; preP = 0; }
         else if (!o.turned && z > .6) { caught('turn'); break; }
       } else if (!o.done && !o.kill && z > -half && z - step < half && Math.abs(boy.position.x - LANES[o.lane]) < 1.0) {
         const tp = o.type;
         let res = '';
-        if (tp === 'bow' || tp === 'wings') res = tp;
+        if (rideT > 0 && tp !== 'bow' && tp !== 'wings') { o.done = true; if (SHOOTABLE[tp]) explode(o); else o.kill = true; shake = .15; } // the tap-tap smashes everything
+        else if (tp === 'bow' || tp === 'wings') res = tp;
         else if (flying || graceT > 0) res = '';
         else if (tp === 'chest') res = 'chest';
         else if (tp === 'block' || tp === 'van') res = 'caught';
@@ -1635,7 +1666,7 @@ function tick() {
     }
     const pw = [];
     if (bowT > 0) pw.push(`Arc : ${shots} flèche${shots > 1 ? 's' : ''} · ${Math.ceil(bowT)} s (touche l'écran pour tirer)`);
-    if (wingT > 0) pw.push(`Ailes : ${Math.ceil(wingT)} s`);
+    if (rideT > 0) pw.push(`Tap-tap : ${Math.ceil(rideT)} s`);
     $('power').textContent = pw.join(' · ');
     const j = obstacles.find(o => o.type === 'turn' && !o.kill);
     $('turn').textContent = state !== 'dead' && j && !j.turned && j.mesh.position.z > -turnWin() ? (j.dir < 0 ? '← Tourne !' : 'Tourne ! →') : '';
@@ -1690,27 +1721,27 @@ function tick() {
     const sl = sliding > 0;
     body.scale.y += ((sl && !boyMix ? .5 : 1) - body.scale.y) * Math.min(1, dt * 18);
     body.rotation.x += ((sl && !boyMix ? .5 : 0) - body.rotation.x) * Math.min(1, dt * 18);
-    boy.position.y += Math.abs(Math.sin(phase)) * (py > 0 || sl ? 0 : .08);
+    boy.position.y += Math.abs(Math.sin(phase)) * (py > 0 || sl || boyMix ? 0 : .08);
   } else if (state === 'dead') {
     deadT += dt;
     body.rotation.x = Math.min(1.4, deadT * 4);
     boy.position.y = Math.max(0, boy.position.y - dt * 4);
   }
-  if (boyMix) boyAnim(state === 'dead' ? 0 : dt * (state === 'title' ? .5 : 1), sliding > 0 ? 'slide' : 'run');
+  if (boyMix) boyAnim(state === 'dead' ? 0 : dt * (state === 'title' ? .5 : py > .05 ? .35 : Math.min(1.5, Math.max(.85, speed / 16))), sliding > 0 ? 'slide' : 'run'); // legs keep pace with the road, slow down in the air
   lamp.position.set(boy.position.x, 2.4, boy.position.z - 1);
   boyShadow.position.set(boy.position.x, .04, boy.position.z);
   boyShadow.scale.set(1.3 / (1 + py * .35), 1, 1.1 / (1 + py * .35)); boyShadow.material.opacity = .55 / (1 + py * .3);
   waveSheet(t * (running ? 1 : .4)); waveRobe(t * (running ? 1 : .4));
 
   // Zombie
-  const close = (danger > 0 || chase > 0 || nailT > 0) && wingT <= 0;
+  const close = (danger > 0 || chase > 0 || nailT > 0) && wingT <= 0 && rideT <= 0;
   let zx = boy.position.x + (boy.position.x <= 0 ? 1.6 : -1.6), zz = close ? 3.4 : 11;
   if (state === 'title') { zx = 1.2; zz = 3.2; }
   if (state === 'dead') { zx = boy.position.x; zz = .9; }
   zom.position.x += (zx - zom.position.x) * Math.min(1, dt * 5);
   zom.position.z += (zz - zom.position.z) * Math.min(1, dt * (state === 'dead' ? 6 : 2));
-  zom.position.y = (zom.userData.dressed ? .45 : .15) + Math.sin(t * (running ? 4 : 2)) * .12; // he floats above the ground
-  zom.rotation.z = Math.sin(t * (running ? 9 : 2)) * .06;
+  zom.position.y = (zom.userData.dressed ? .45 : .15) + Math.sin(t * (running ? 2.6 : 2)) * .12; // he floats above the ground
+  zom.rotation.z = Math.sin(t * (running ? 1.8 : 1.2)) * .04;
   zArms.forEach((a, i) => a.rotation.x = (a.userData.base ?? -Math.PI / 2 + .15) + Math.sin(t * 7 + i * 3) * .12);
   sheet.scale.x = sheet.scale.z = 1 + Math.sin(t * 10) * .04;
 

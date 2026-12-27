@@ -692,6 +692,15 @@ function loadModels() {
     document.head.appendChild(sc);
   };
   get('boy3d', dressBoy);
+  get('zonbi_sit', gl => { // the zombie rigged in Meshy, sitting (Chair Sit Idle): he rides at the back of the tap-tap
+    const root = gl.scene; toToon(root, { r: .9, env: .35 });
+    zsMix = new THREE.AnimationMixer(root); if (gl.animations[0]) zsMix.clipAction(gl.animations[0]).play(); zsMix.update(0);
+    root.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(root), h = b.getSize(new THREE.Vector3()).y;
+    root.scale.setScalar(SEAT.h / h); root.position.y = -b.min.y * SEAT.h / h;
+    root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    zomSit = new THREE.Group(); zomSit.add(root); zomSit.visible = false; scene.add(zomSit);
+    const eyes = new THREE.Sprite(eyeHaloM); eyes.scale.set(.5, .25, 1); eyes.position.set(0, SEAT.eye, .18); zomSit.add(eyes);
+  });
   get('zonbi3d', gl => {
     toToon(gl.scene, { r: .9, env: .35 }); MODELS.zonbi3d = gl.scene;
     gl.scene.traverse(o => { if (o.isMesh) robeGeo = o.geometry; });
@@ -1179,7 +1188,9 @@ function playCine(name, caption = '') {
 }
 $('cineSkip').addEventListener('click', e => { e.stopPropagation(); cineDone && cineDone(); });
 
-/* ---------- Riding a tap-tap: pass beside a parked one and press Entrer ---------- */
+/* ---------- Riding a tap-tap: beside a parked one, swipe toward it to climb in ---------- */
+const SEAT = { x: .25, y: .5, z: 2.05, s: .44, ry: 0, rx: -.1, h: 1.45, eye: 1.22, sx: .3, sy: .3, sz: 2.3 }; // on the tailgate, facing the road behind, legs hanging
+let zomSit = null, zsMix = null; window.zrSeat = SEAT;
 function vanBeside() {
   if (state !== 'run' || rideT > 0 || py - gy > .05) return null;
   return obstacles.find(o => o.type === 'van' && !o.kill && Math.abs(o.lane - lane) === 1 && o.mesh.position.z > -4 && o.mesh.position.z < 2.4) || null;
@@ -1198,7 +1209,7 @@ function endRide() {
   rideT = 0; body.visible = true; boyShadow.visible = true;
   if (rideCar) rideCar.visible = false;
 }
-window.zrObs = () => obstacles; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
+window.zrObs = () => obstacles; window.zrZom = () => zom; window.zrSet = o => { if (o.grace) graceT = o.grace; if (o.bus) nextBusAt = dist; if (o.lane != null) { lastLane = lane; lane = o.lane; } if (o.van != null) addObstacle('van', o.van, -30); if (o.swipe) input(o.swipe); if (o.hop) { vy = 10; startJump(); } if (o.bow) { bowT = o.bow; shots = 5; } if (o.nailT != null) nailT = o.nailT; if (o.danger != null) danger = o.danger; if (o.jump) { vy = 10; startJump(); jumpStyle = o.jump; } }; window.zrDebug = () => ({ state, rideT, lane, speed, py, holeT, anim: boyCur, models: Object.keys(MODELS), map: MAP && MAP.id, scen: scenery.length, rx: boyPiv && +boyPiv.rotation.x.toFixed(2), ry: boyPiv && +boyPiv.rotation.y.toFixed(2), gy: +gy.toFixed(2), buses: obstacles.filter(o=>o.type==="bus").map(o=>o.lane+":"+o.mesh.position.z.toFixed(0)+(o.vz?"m":"")).join(" "), js: jumpStyle, bp: bowPhase, bt: +bowClipT.toFixed(2), arrowsN: arrows.length }); // for testing in the console
 $('enterBtn').addEventListener('click', e => { e.stopPropagation(); enterVan(); });
 $('enterBtn').addEventListener('touchend', e => e.stopPropagation());
 function input(dir) {
@@ -1207,6 +1218,10 @@ function input(dir) {
   if (dir === 'left' || dir === 'right') { // swipe toward the arrow near a turn = turn
     const j = obstacles.find(o => o.type === 'turn' && !o.turned && !o.kill && o.mesh.position.z > -turnWin());
     if (j && (dir === 'left' ? -1 : 1) === j.dir) { j.turned = true; return; }
+  }
+  if (dir === 'left' || dir === 'right') { // a tap-tap right beside him on that side: he gets in
+    const v = vanBeside();
+    if (v && v.lane === lane + (dir === 'left' ? -1 : 1)) { enterVan(); return; }
   }
   lastLane = lane;
   if (dir === 'left') lane = Math.max(0, lane - 1);
@@ -1221,7 +1236,7 @@ function input(dir) {
 addEventListener('keydown', e => {
   const k = { ArrowLeft: 'left', a: 'left', q: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', z: 'up', ' ': 'up', ArrowDown: 'down', s: 'down' }[e.key];
   if (k) { e.preventDefault(); input(k); }
-  if (e.key === 'f' || e.key === 'F' || (e.key === 'Enter' && state === 'run' && !enterVan())) fire();
+  if (e.key === 'f' || e.key === 'F' || (e.key === 'Enter' && state === 'run')) fire();
   if (e.key === 'Enter' && (state === 'title' || (state === 'dead' && !$('over').classList.contains('hide')))) start();
 });
 let tx = 0, ty = 0, swiped = false;
@@ -2050,7 +2065,7 @@ function tick() {
     nailT = Math.max(0, nailT - dt); holeT = Math.max(0, holeT - dt);
     if (rideT > 0) { rideT -= dt; if (rideT <= 0) endRide(); }
     if (rideCar && rideT > 0) { rideCar.position.set(boy.position.x, Math.abs(Math.sin(elapsed * 14)) * .04, -.6); rideCar.rotation.z = (LANES[lane] - boy.position.x) * -.05; }
-    $('enterBtn').classList.toggle('hide', !vanBeside());
+    $('enterBtn').classList.add('hide');
     const target = speedAt(elapsed) * (nailT > 0 ? .7 : 1);
     speed += (target - speed) * Math.min(1, dt * 1.5);
     const dz = speed * dt;
@@ -2168,7 +2183,8 @@ function tick() {
     $('power').textContent = pw.join(' · ');
     const j = obstacles.find(o => o.type === 'turn' && !o.kill);
     const onc = state === 'run' && obstacles.find(o => o.type === 'bus' && o.vz && !o.done && o.lane === lane && o.mesh.position.z > -70 && o.mesh.position.z < 0);
-    if (onc) $('turn').textContent = 'Attention, bus ! ← →'; else
+    const vb = vanBeside();
+    if (onc) $('turn').textContent = 'Attention, bus ! ← →'; else if (vb) $('turn').textContent = vb.lane < lane ? '← Monte !' : 'Monte ! →'; else
     $('turn').textContent = state !== 'dead' && j && !j.turned && j.mesh.position.z > -turnWin() ? (j.dir < 0 ? '← Tourne !' : 'Tourne ! →') : '';
     $('coins').textContent = coinsRun + ' pavé' + (coinsRun > 1 ? 's' : '');
     if (duel.inGame) { // share my distance with the other phone
@@ -2243,7 +2259,22 @@ function tick() {
   zom.position.z += (zz - zom.position.z) * Math.min(1, dt * (state === 'dead' ? 6 : 2));
   zom.position.y = (zom.userData.dressed ? .45 : .15) + Math.sin(t * (running ? 2.6 : 2)) * .12; // he floats above the ground
   zom.rotation.z = Math.sin(t * (running ? 1.8 : 1.2)) * .04;
-  zArms.forEach((a, i) => a.rotation.x = (a.userData.base ?? -Math.PI / 2 + .15) + Math.sin(t * 7 + i * 3) * .12);
+  const seated = rideT > 0 && rideCar && state === 'run';
+  if (zomSit) zomSit.visible = !!seated;
+  if (seated && zomSit) { // sitting on the tailgate, swaying with the bumps; the floating one is hidden
+    const S = SEAT, rc = rideCar.position;
+    zsMix.update(dt);
+    zomSit.position.set(rc.x + S.sx, rc.y + S.sy + Math.abs(Math.sin(elapsed * 14)) * .04, rc.z + S.sz);
+    zomSit.rotation.set(0, 0, Math.sin(t * 3) * .04);
+    zom.visible = false;
+  } else if (seated) { // fallback before the seated model has loaded
+    const S = SEAT, rc = rideCar.position;
+    zom.position.set(rc.x + S.x, rc.y + S.y + Math.abs(Math.sin(elapsed * 14)) * .05, rc.z + S.z);
+    zom.rotation.set(S.rx, S.ry, Math.sin(t * 3) * .05);
+    zom.scale.setScalar(S.s);
+  } else if (zom.scale.x !== .85) { zom.scale.setScalar(.85); zom.rotation.y = 0; }
+  if (!seated && !zom.visible && state !== 'title') zom.visible = true;
+  zArms.forEach((a, i) => a.rotation.x = seated ? -.35 + Math.sin(t * 2 + i) * .05 : (a.userData.base ?? -Math.PI / 2 + .15) + Math.sin(t * 7 + i * 3) * .12); // seated: hands resting
   sheet.scale.x = sheet.scale.z = 1 + Math.sin(t * 10) * .04;
 
   // Camera
